@@ -1,0 +1,36 @@
+# -*- coding: utf-8 -*-
+"""Layout, navigation, tab specifications, column ratios, and global CSS for the SOC Dashboard."""
+
+from design.logic.dashboard_flow import (
+    ARCHIVE_NAV_ALIASES,
+    CTI_INDICATOR_TYPE_OPTIONS,
+    GATEWAY_MODE_OPTIONS,
+    GLOBAL_DASHBOARD_CSS,
+    IR_DIAGRAM_MODE_OPTIONS,
+    LAYOUT_RATIOS,
+    NAV_ITEMS,
+    NAV_LEGACY_ALIASES,
+    PAGE_CONFIG,
+    SAMPLE_SCENARIO_LABELS,
+    SCENARIO_DISPLAY_META,
+    SOAR_MODE_LABELS,
+    SOURCE_MODE_LABELS,
+    VIEW_TAB_SPECS,
+)
+
+__all__ = [
+    "ARCHIVE_NAV_ALIASES",
+    "CTI_INDICATOR_TYPE_OPTIONS",
+    "GATEWAY_MODE_OPTIONS",
+    "GLOBAL_DASHBOARD_CSS",
+    "IR_DIAGRAM_MODE_OPTIONS",
+    "LAYOUT_RATIOS",
+    "NAV_ITEMS",
+    "NAV_LEGACY_ALIASES",
+    "PAGE_CONFIG",
+    "SAMPLE_SCENARIO_LABELS",
+    "SCENARIO_DISPLAY_META",
+    "SOAR_MODE_LABELS",
+    "SOURCE_MODE_LABELS",
+    "VIEW_TAB_SPECS",
+]

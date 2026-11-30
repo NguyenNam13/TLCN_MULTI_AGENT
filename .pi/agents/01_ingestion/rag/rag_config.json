@@ -1,0 +1,11 @@
+{
+  "agent_id": "01_ingestion",
+  "collection_name": "pi_ingestion",
+  "shared_collections": [
+    "wazuh_rules"
+  ],
+  "top_k": 4,
+  "local_weight": 0.65,
+  "shared_weight": 0.35,
+  "knowledge_dir": "knowledge"
+}

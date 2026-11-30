@@ -1,0 +1,26 @@
+[
+  {
+    "id": "rep-rubric-001",
+    "title": "CIA Triad Evidence-Based Scoring Rubric",
+    "category": "cia_rubric",
+    "tags": ["cia", "confidentiality", "integrity", "availability", "impact_assessment"],
+    "content": "Confidentiality is High when credential dumping (T1003) or C2 exfiltration is confirmed; Medium on external C2 beaconing. Integrity is High when unauthorized binaries/WebShells are written or executed. Availability is High when host isolation or service disruption occurs. False Positives require 'Không (None)' on all three.",
+    "mitre_ids": ["T1003", "T1505.003", "T1071"]
+  },
+  {
+    "id": "rep-rubric-002",
+    "title": "CAPA Prioritization and RACI/KPI Rubric",
+    "category": "capa",
+    "tags": ["capa", "raci", "kpi", "5_whys", "ishikawa", "remediation"],
+    "content": "P1 CAPAs (7-14 days) address active entry vectors such as disabling Office macros via GPO, patching exploited public apps, or rotating compromised credentials. P2 CAPAs (30 days) cover Wazuh detection rule tuning and LOLBin alerting. Each CAPA must specify RACI owner, timeline, and measurable KPI.",
+    "mitre_ids": ["T1566.001", "T1190", "T1078"]
+  },
+  {
+    "id": "rep-rubric-003",
+    "title": "Pre-Recovery Verification Gate Checklist",
+    "category": "verification_gate",
+    "tags": ["verification_gate", "recovery", "rollback", "hitl"],
+    "content": "Before lifting containment, verify: (1) all malicious processes terminated or host isolated, (2) C2 IPs blocked at perimeter, (3) compromised credentials rotated, (4) HITL approvals recorded, and (5) rollback scripts validated.",
+    "mitre_ids": []
+  }
+]

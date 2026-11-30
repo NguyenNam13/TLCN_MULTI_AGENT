@@ -1,0 +1,12 @@
+{
+  "agent_id": "04_rca",
+  "collection_name": "pi_rca",
+  "shared_collections": [
+    "mitre_attack",
+    "knowledge_docs"
+  ],
+  "top_k": 4,
+  "local_weight": 0.65,
+  "shared_weight": 0.35,
+  "knowledge_dir": "knowledge"
+}

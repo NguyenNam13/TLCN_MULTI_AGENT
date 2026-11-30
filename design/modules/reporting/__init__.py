@@ -1,0 +1,93 @@
+"""Reporting presentation modules (Markdown, DOCX, metrics, RCA/CAPA, evidence, LLM synthesis)."""
+
+from design.modules.reporting.docx_exporter import (
+    apply_docx_page_layout,
+    render_docx_action_table,
+    render_docx_footer,
+    render_docx_header,
+    render_docx_heading,
+    render_docx_ioc_table,
+    render_docx_metadata,
+    render_docx_title,
+)
+from design.modules.reporting.evidence_ioc_mitre import (
+    render_detailed_findings_report,
+    render_detailed_findings_sections,
+    render_evidence_citations_md,
+    render_executive_summary_bullets,
+    render_executive_summary_text,
+    render_rollback_audit_table_md,
+)
+from design.modules.reporting.llm_synthesis import (
+    DEFAULT_ADVISORY_HEADING,
+    render_llm_reporting_prompt_layout,
+    render_llm_reporting_prompt_sections,
+    render_synthesis_advisory_md,
+)
+from design.modules.reporting.markdown_exporter import (
+    render_action_plan_md,
+    render_capa_section_md,
+    render_containment_gate_md,
+    render_deep_rca_md,
+    render_evidence_matrix_md,
+    render_exec_summary_callout_md,
+    render_full_markdown_report,
+    render_impact_section_md,
+    render_ioc_table_md,
+    render_markdown_header,
+    render_metadata_table_md,
+    render_mitre_table_md,
+)
+from design.modules.reporting.metrics_impact import (
+    format_cia_assessment_texts,
+    format_compliance_note_text,
+    format_sla_status_text,
+    resolve_status_display,
+)
+from design.modules.reporting.rca_verification_capa import (
+    build_five_whys_templates,
+    build_ishikawa_templates,
+    format_capa_raci_templates,
+    format_verification_gate_labels,
+)
+
+__all__ = [
+    "DEFAULT_ADVISORY_HEADING",
+    "apply_docx_page_layout",
+    "build_five_whys_templates",
+    "build_ishikawa_templates",
+    "format_capa_raci_templates",
+    "format_cia_assessment_texts",
+    "format_compliance_note_text",
+    "format_sla_status_text",
+    "format_verification_gate_labels",
+    "render_action_plan_md",
+    "render_capa_section_md",
+    "render_containment_gate_md",
+    "render_deep_rca_md",
+    "render_detailed_findings_report",
+    "render_detailed_findings_sections",
+    "render_docx_action_table",
+    "render_docx_footer",
+    "render_docx_header",
+    "render_docx_heading",
+    "render_docx_ioc_table",
+    "render_docx_metadata",
+    "render_docx_title",
+    "render_evidence_citations_md",
+    "render_evidence_matrix_md",
+    "render_exec_summary_callout_md",
+    "render_executive_summary_bullets",
+    "render_executive_summary_text",
+    "render_full_markdown_report",
+    "render_impact_section_md",
+    "render_ioc_table_md",
+    "render_llm_reporting_prompt_layout",
+    "render_llm_reporting_prompt_sections",
+    "render_markdown_header",
+    "render_metadata_table_md",
+    "render_mitre_table_md",
+    "render_rollback_audit_table_md",
+    "render_synthesis_advisory_md",
+    "resolve_status_display",
+]

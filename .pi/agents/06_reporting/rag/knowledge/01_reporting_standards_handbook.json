@@ -1,0 +1,26 @@
+[
+  {
+    "id": "rep-std-001",
+    "title": "NIST SP 800-61 Post-Incident Reporting Structure",
+    "category": "reporting_standards",
+    "tags": ["nist", "executive_summary", "timeline", "ioc", "mitre", "post_incident"],
+    "content": "Every post-incident report must present: (1) Executive Summary with scope and severity, (2) Technical Findings covering root cause, process lineage, and attack timeline, (3) MITRE ATT&CK mapping and deduplicated IoC table, (4) Containment & CAPA recommendations, and (5) Measured MTTA/MTTC/MTTR metrics.",
+    "mitre_ids": []
+  },
+  {
+    "id": "rep-std-002",
+    "title": "Strict Telemetry & Metric Grounding Standard",
+    "category": "grounding",
+    "tags": ["grounding", "metrics", "mtta", "mttc", "mttr", "anti_hallucination"],
+    "content": "Reports must never fabricate IPv4 addresses, process names, MITRE IDs, financial damages, or SLA timestamps. Unmeasured durations must explicitly display 'N/A (Chưa đo)', and any LLM synthesis failing entity validation must revert to deterministic templates.",
+    "mitre_ids": []
+  },
+  {
+    "id": "rep-std-003",
+    "title": "4-Stage Correlation Trace Presentation Standard",
+    "category": "correlation_trace",
+    "tags": ["cause", "reasoning", "detection", "presentation", "trace"],
+    "content": "Present investigation lineage to analysts in 4 explicit stages: Cause (initial access vector, patient zero, process lineage), Reasoning (MITRE tactics, timeline, CTI correlation), Detection (triage verdict, severity, confidence, IoCs), and Presentation (report metadata, actions, CAPA).",
+    "mitre_ids": []
+  }
+]

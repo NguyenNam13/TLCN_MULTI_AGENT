@@ -1,0 +1,26 @@
+[
+  {
+    "id": "CTI-MITRE-001",
+    "title": "Execution and Living-off-the-Land MITRE Mapping Guide",
+    "category": "mitre_mapping",
+    "tags": ["mitre", "powershell", "certutil", "mshta", "regsvr32", "bitsadmin"],
+    "content": "Map encoded or download-cradle PowerShell to T1059.001 (PowerShell) and T1027 (Obfuscated Files or Information). Map certutil -urlcache and bitsadmin /transfer payload downloads to T1105 (Ingress Tool Transfer) and T1197 (BITS Jobs). Map mshta.exe remote script execution to T1218.005 (Mshta) and regsvr32.exe squiblydoo to T1218.010.",
+    "mitre_ids": ["T1059.001", "T1027", "T1105", "T1197", "T1218.005", "T1218.010"]
+  },
+  {
+    "id": "CTI-MITRE-002",
+    "title": "Credential Access and Lateral Movement ATT&CK Guide",
+    "category": "mitre_mapping",
+    "tags": ["lsass", "ntds", "mimikatz", "ssh", "smb", "winrm"],
+    "content": "Map LSASS memory dumping (mimikatz, dumpert, comsvcs.dll MiniDump, Sysmon EID 10 lsass.exe) to T1003.001, NTDS.dit/vssadmin extraction to T1003.003, CredUI phishing prompts to T1056.002, SMB admin share access (C$/ADMIN$) to T1021.002, WinRM/WSMan lateral execution to T1021.006, and SSH/Windows 4625 brute force to T1110.",
+    "mitre_ids": ["T1003.001", "T1003.003", "T1056.002", "T1021.002", "T1021.006", "T1110"]
+  },
+  {
+    "id": "CTI-MITRE-003",
+    "title": "Persistence and Defense Evasion ATT&CK Patterns",
+    "category": "mitre_mapping",
+    "tags": ["schtasks", "registry", "service", "audit_log_cleared"],
+    "content": "Map schtasks.exe creation to T1053.005, Registry Run/RunOnce or UserInitMprLogonScript modification to T1547.001, sc.exe config binPath hijacking to T1543.003, and Windows Event Log clearing (EVTX 1102) to T1070.001.",
+    "mitre_ids": ["T1053.005", "T1547.001", "T1543.003", "T1070.001"]
+  }
+]

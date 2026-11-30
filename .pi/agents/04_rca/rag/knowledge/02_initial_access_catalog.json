@@ -1,0 +1,34 @@
+[
+  {
+    "id": "rca-ia-001",
+    "title": "Spearphishing Attachment / Macro Execution Vector",
+    "category": "initial_access",
+    "tags": ["phishing", "macro", "attachment", "office", "winword", "excel"],
+    "content": "Initial access via user-opened email attachment or downloaded Office document containing VBA macros or template injection. Evidence markers: parent_process in Office suite, child shell with encoded command (-enc) or downloader flags, user interaction context.",
+    "mitre_ids": ["T1566.001", "T1204.002"]
+  },
+  {
+    "id": "rca-ia-002",
+    "title": "Exploit Public-Facing Application Vector",
+    "category": "initial_access",
+    "tags": ["exploit", "rce", "webshell", "http", "public_facing", "cve"],
+    "content": "Initial access targeting exposed web or API services. Evidence markers: HTTP 5xx or anomalous POST/PUT requests to upload or admin endpoints, followed closely by web worker spawning OS commands or writing script artifacts to webroot.",
+    "mitre_ids": ["T1190", "T1505.003"]
+  },
+  {
+    "id": "rca-ia-003",
+    "title": "Valid Accounts / Credential Brute-Force Compromise",
+    "category": "initial_access",
+    "tags": ["4624", "4625", "ssh", "rdp", "brute_force", "valid_accounts", "lateral_movement"],
+    "content": "Initial access or lateral pivot via compromised credentials. Evidence markers: burst of EVTX 4625 or SSH Failed password events from an external/untrusted IP followed by successful EVTX 4624 (Logon Type 3 or 10) or Accepted password, then administrative tool execution.",
+    "mitre_ids": ["T1078", "T1110", "T1021"]
+  },
+  {
+    "id": "rca-ia-004",
+    "title": "Insufficient Entry Telemetry Handling",
+    "category": "initial_access",
+    "tags": ["unknown", "gap", "grounding", "telemetry_gap"],
+    "content": "When telemetry begins mid-chain (e.g., standalone powershell.exe or suspicious network connection without parent or logon origin), record Initial Access Vector as Unknown / Insufficient Entry Telemetry and list exact missing log sources needed for Pass-2 verification.",
+    "mitre_ids": []
+  }
+]
