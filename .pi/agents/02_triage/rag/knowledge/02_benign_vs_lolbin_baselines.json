@@ -1,0 +1,18 @@
+[
+  {
+    "id": "TRI-BASE-001",
+    "title": "Routine Administrative vs. Malicious Authentication Baselines",
+    "category": "baseline",
+    "tags": ["false_positive", "benign", "60100", "5715", "4624"],
+    "content": "Benign baselines include Wazuh rule 60100 (Windows routine logon/activity at level < 7), Wazuh rule 5715 (sshd authentication success at levels 1-4 with 'session opened' or 'accepted publickey'), and scheduled service account logons (e.g., svc_backup from internal RFC1918 subnets) lacking encoded commands, suspicious external IPs, or admin share access.",
+    "rules": ["60100", "5715"]
+  },
+  {
+    "id": "TRI-BASE-002",
+    "title": "LOLBin Abuse vs. Legitimate System Administration",
+    "category": "lolbin_baseline",
+    "tags": ["lolbin", "certutil", "mshta", "bitsadmin", "powershell", "regsvr32"],
+    "content": "Suspicious LOLBin usage includes certutil.exe -urlcache -split -f downloading executables to C:\\Users\\Public, mshta.exe executing remote scriptlets, regsvr32.exe /i:http..., bitsadmin /transfer, and powershell.exe -enc spawned by Office processes (winword.exe, excel.exe) or IIS (w3wp.exe). These are never eligible for fast-path benign filtering.",
+    "mitre_ids": ["T1218.005", "T1218.010", "T1105", "T1197", "T1059.001"]
+  }
+]

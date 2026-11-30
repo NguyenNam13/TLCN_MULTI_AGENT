@@ -1,0 +1,45 @@
+# -*- coding: utf-8 -*-
+"""Compatibility facade package `src.ui` re-exporting all dashboard UI components and diagram helpers."""
+
+from src.ui.components import (
+    apply_hitl_action_decision,
+    build_shared_llm_provider,
+    extract_mitre_data,
+    format_ioc_table_data,
+    format_llm_telemetry_data,
+    format_process_tree_data,
+    format_timeline_data,
+    generate_mermaid_graph,
+    get_graph_node_statuses,
+    get_hitech_workflow_html,
+    get_incident_timing_summary,
+    get_kpi_metrics,
+    get_parallel_agent_workflow_html,
+    refresh_llm_health_status,
+    render_agent_graph_status,
+    render_attack_detection_banner,
+    render_hitl_action_cards,
+    render_hitech_agent_workflow,
+    render_incident_timing_banner,
+    render_ioc_table,
+    render_kpi_cards,
+    render_llm_health_badge,
+    render_llm_telemetry_panel,
+    render_mitre_matrix,
+    render_parallel_agent_workflow,
+    render_process_tree,
+    render_response_strategy_callout,
+)
+
+__all__ = [
+    "render_kpi_cards", "get_kpi_metrics", "render_attack_detection_banner",
+    "render_incident_timing_banner", "get_incident_timing_summary",
+    "render_agent_graph_status", "generate_mermaid_graph", "get_graph_node_statuses",
+    "render_ioc_table", "format_ioc_table_data", "render_mitre_matrix", "extract_mitre_data",
+    "render_process_tree", "format_process_tree_data", "format_timeline_data",
+    "render_hitl_action_cards", "apply_hitl_action_decision", "render_response_strategy_callout",
+    "render_llm_health_badge", "format_llm_telemetry_data", "render_llm_telemetry_panel",
+    "build_shared_llm_provider", "refresh_llm_health_status",
+    "render_hitech_agent_workflow", "get_hitech_workflow_html",
+    "render_parallel_agent_workflow", "get_parallel_agent_workflow_html",
+]

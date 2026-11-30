@@ -1,0 +1,18 @@
+[
+  {
+    "id": "CTI-THRESH-001",
+    "title": "IoC Reputation Scoring and Malicious Verdict Thresholds",
+    "category": "ioc_thresholds",
+    "tags": ["reputation_score", "threat_score", "malicious", "self_correction"],
+    "content": "An IoC with reputation_score >= 50 is classified as malicious (is_malicious=True). Composite threat_score (0-100) takes the highest malicious IoC score plus 5 points per additional malicious IoC (capped at +15 bonus, max 100). Any IoC or composite threat_score >= 80 triggers the Self-Correction Escalation Loop, upgrading LOW or MEDIUM triage severity to CRITICAL.",
+    "mitre_ids": ["T1071.001", "T1105"]
+  },
+  {
+    "id": "CTI-THRESH-002",
+    "title": "IoC Extraction Filtering and Anti-False-Positive Rules",
+    "category": "ioc_hygiene",
+    "tags": ["uuid", "private_ip", "rfc1918", "hash_validation"],
+    "content": "Exclude RFC1918 private IPs (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), loopback (127.0.0.0/8), and link-local addresses from external CTI lookups. Reject 32-hex UUID/GUID/session_id tokens when extracting MD5 hashes, and ignore binary/script filenames (.exe, .ps1, .dll) when extracting domain indicators.",
+    "mitre_ids": []
+  }
+]

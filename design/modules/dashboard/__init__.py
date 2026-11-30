@@ -1,0 +1,118 @@
+# -*- coding: utf-8 -*-
+"""Symmetric 1-1 presentation modules for `src/modules/dashboard/`."""
+
+from design.modules.dashboard.assessment_rca import (
+    render_cia_triad_card_html,
+    render_compliance_summary_html,
+    render_five_whys_header_html,
+    render_ishikawa_card_html,
+    render_mitre_tactic_card_html,
+    render_mitre_technique_card_html,
+    render_process_node_card_html,
+)
+from design.modules.dashboard.copilot_and_telemetry import (
+    get_copilot_quick_chips,
+    get_copilot_reset_message,
+    get_copilot_welcome_message,
+    render_copilot_context_card_html,
+    render_llm_health_badge_html,
+    render_llm_health_panel_html,
+)
+from design.modules.dashboard.hitl_console import (
+    HITL_RBAC_GUIDE_MD,
+    ROLLBACK_ALL_REASON_OPTIONS,
+    ROLLBACK_SINGLE_REASON_OPTIONS,
+    get_action_icon_map,
+    get_hitl_status_badge,
+    render_hitl_role_banner_html,
+    render_response_strategy_callout_html,
+)
+from design.modules.dashboard.kpi_and_banners import (
+    build_kpi_card_specs,
+    render_attack_detection_banner_html,
+    render_incident_timing_banner_html,
+    render_standby_banner_html,
+)
+from design.modules.dashboard.reports_and_archive import (
+    get_archive_table_column_config,
+    render_email_dispatch_status_html,
+    render_empty_archive_html,
+)
+from design.modules.dashboard.sidebar_and_home import (
+    HOME_BOTTOM_CARD_SPECS,
+    render_agent_sync_header_html,
+    render_collapsed_alert_card_html,
+    render_hero_overview_html,
+    render_hero_steps_html,
+    render_home_bottom_cards_html,
+    render_role_badge_html,
+    render_sidebar_brand_html,
+    render_webhook_status_html,
+    render_workflow_stages_grid_html,
+)
+from design.modules.dashboard.siem_and_cti import (
+    CTI_FEED_BADGE_SPECS,
+    get_alert_table_column_config,
+    get_ioc_table_column_config,
+    render_cti_feed_badge_html,
+    render_cti_lookup_result_html,
+    render_ioc_summary_box_html,
+)
+from design.modules.dashboard.workflow_diagram_view import (
+    generate_mermaid_graph_markup,
+    get_parallel_workflow_css,
+    get_parallel_workflow_svg_defs,
+    load_archify_workflow_asset,
+    render_parallel_agent_workflow_html,
+)
+
+__all__ = [
+    "CTI_FEED_BADGE_SPECS",
+    "HITL_RBAC_GUIDE_MD",
+    "HOME_BOTTOM_CARD_SPECS",
+    "ROLLBACK_ALL_REASON_OPTIONS",
+    "ROLLBACK_SINGLE_REASON_OPTIONS",
+    "build_kpi_card_specs",
+    "generate_mermaid_graph_markup",
+    "get_action_icon_map",
+    "get_alert_table_column_config",
+    "get_archive_table_column_config",
+    "get_copilot_quick_chips",
+    "get_copilot_reset_message",
+    "get_copilot_welcome_message",
+    "get_hitl_status_badge",
+    "get_ioc_table_column_config",
+    "get_parallel_workflow_css",
+    "get_parallel_workflow_svg_defs",
+    "load_archify_workflow_asset",
+    "render_agent_sync_header_html",
+    "render_attack_detection_banner_html",
+    "render_cia_triad_card_html",
+    "render_collapsed_alert_card_html",
+    "render_compliance_summary_html",
+    "render_copilot_context_card_html",
+    "render_cti_feed_badge_html",
+    "render_cti_lookup_result_html",
+    "render_email_dispatch_status_html",
+    "render_empty_archive_html",
+    "render_five_whys_header_html",
+    "render_hero_overview_html",
+    "render_hero_steps_html",
+    "render_hitl_role_banner_html",
+    "render_home_bottom_cards_html",
+    "render_incident_timing_banner_html",
+    "render_ioc_summary_box_html",
+    "render_ishikawa_card_html",
+    "render_llm_health_badge_html",
+    "render_llm_health_panel_html",
+    "render_mitre_tactic_card_html",
+    "render_mitre_technique_card_html",
+    "render_parallel_agent_workflow_html",
+    "render_process_node_card_html",
+    "render_response_strategy_callout_html",
+    "render_role_badge_html",
+    "render_sidebar_brand_html",
+    "render_standby_banner_html",
+    "render_webhook_status_html",
+    "render_workflow_stages_grid_html",
+]

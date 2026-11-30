@@ -1,0 +1,34 @@
+[
+  {
+    "id": "ING-SCHEMA-001",
+    "title": "Wazuh SIEM Alert Schema and Sysmon Field Mapping",
+    "category": "log_schema",
+    "tags": ["wazuh", "sysmon", "parsed_event", "normalization"],
+    "content": "Wazuh alerts arrive with rule (id, level 0-15, description, groups, mitre.id), agent (id, name, ip), full_log, and decoded data.win.eventdata or data.sysmon fields. Map data.win.eventdata.image to process_path/process_name, commandLine to command_line, parentImage to parent_process, hashes to file_hash, and store rule.id/level/description/groups in raw_attributes.",
+    "rules": ["5715", "60100", "92052", "92213"]
+  },
+  {
+    "id": "ING-SCHEMA-002",
+    "title": "Zeek Network Telemetry Normalization (conn, dns, http)",
+    "category": "log_schema",
+    "tags": ["zeek", "network", "conn.log", "dns.log", "http.log"],
+    "content": "Zeek JSON or TSV records map id.orig_h/id.orig_p to source_ip/source_port and id.resp_h/id.resp_p to dest_ip/dest_port. DNS queries and HTTP URIs/User-Agents should be preserved in command_line or raw_attributes to enable preliminary domain/URL IoC extraction and C2 beaconing correlation.",
+    "mitre_ids": ["T1071.001", "T1071.004"]
+  },
+  {
+    "id": "ING-SCHEMA-003",
+    "title": "Linux Syslog, SSHD, and Web Access Error Schema",
+    "category": "log_schema",
+    "tags": ["linux", "syslog", "sshd", "nginx", "apache", "http_5xx"],
+    "content": "Linux auth/syslog entries identify sshd/sudo/pam process_name, source_ip from 'from <IP>', and user_name. Web logs (Nginx/Apache) capture client source_ip, HTTP method/URI, and 4xx/5xx status codes in command_line and raw_attributes so Triage can distinguish brute-force or server-error anomalies from routine [notice] entries.",
+    "mitre_ids": ["T1110", "T1190"]
+  },
+  {
+    "id": "ING-SCHEMA-004",
+    "title": "Empty, Heartbeat, and Noise Log Filtering Policy",
+    "category": "noise_filtering",
+    "tags": ["filter", "heartbeat", "empty_dict", "noise_reduction"],
+    "content": "Passive ingestion must drop empty payloads, whitespace-only strings, empty JSON dicts ({}), keepalive/heartbeat probes, and generic fallback stubs lacking command_line, process_name, source_ip, dest_ip, user_name, file_hash, meaningful wazuh_rule_id/description, or substantive raw_payload. Dropping noise prior to storage preserves clean FilteredLogStore evidence.",
+    "rules": []
+  }
+]

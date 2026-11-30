@@ -1,0 +1,34 @@
+[
+  {
+    "id": "rca-lineage-001",
+    "title": "Office Application Spawning Script Interpreter or LOLBin",
+    "category": "process_lineage",
+    "tags": ["winword.exe", "excel.exe", "powershell.exe", "cmd.exe", "certutil.exe", "macro"],
+    "content": "When Microsoft Office applications (winword.exe, excel.exe, powerpnt.exe, outlook.exe) appear as ParentImage for cmd.exe, powershell.exe, mshta.exe, wscript.exe, or certutil.exe, classify the Office process as the boundary transition and the spawned interpreter as Patient Zero execution.",
+    "mitre_ids": ["T1566.001", "T1059.001", "T1059.003", "T1204.002"]
+  },
+  {
+    "id": "rca-lineage-002",
+    "title": "Web Server Worker Spawning OS Shell (WebShell Pattern)",
+    "category": "process_lineage",
+    "tags": ["w3wp.exe", "nginx", "apache", "httpd", "tomcat", "webshell", "cmd.exe", "sh"],
+    "content": "Web worker processes (w3wp.exe, httpd, nginx, java/tomcat) should not spawn interactive shells (cmd.exe, powershell.exe, /bin/sh, /bin/bash) or discovery binaries (whoami, net, id, ipconfig). Correlate preceding HTTP POST requests to uploaded scripts (.aspx, .jsp, .php) to confirm WebShell persistence.",
+    "mitre_ids": ["T1190", "T1505.003", "T1059", "T1082"]
+  },
+  {
+    "id": "rca-lineage-003",
+    "title": "LOLBin Proxy Execution and Ingress Tool Transfer",
+    "category": "process_lineage",
+    "tags": ["certutil.exe", "mshta.exe", "regsvr32.exe", "rundll32.exe", "bitsadmin.exe", "lolbin"],
+    "content": "Signed Windows binaries invoked with remote URL flags (-urlcache, javascript:GetObject, /i:http) indicate Signed Binary Proxy Execution paired with Ingress Tool Transfer. Trace both the parent process and destination external IP/domain to establish C2 correlation.",
+    "mitre_ids": ["T1218.005", "T1218.010", "T1218.011", "T1105"]
+  },
+  {
+    "id": "rca-lineage-004",
+    "title": "Credential Dumping via LSASS Access or Comsvcs MiniDump",
+    "category": "process_lineage",
+    "tags": ["lsass.exe", "procdump.exe", "comsvcs.dll", "rundll32.exe", "mimikatz", "credential_access"],
+    "content": "Rundll32.exe invoking comsvcs.dll MiniDump against lsass.exe PID, or procdump.exe targeting lsass.exe, signifies OS Credential Dumping. Flag lsass.exe as a protected target (never kill) and correlate preceding privilege escalation or lateral movement.",
+    "mitre_ids": ["T1003.001", "T1218.011"]
+  }
+]

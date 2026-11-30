@@ -1,0 +1,12 @@
+{
+  "agent_id": "02_triage",
+  "collection_name": "pi_triage",
+  "shared_collections": [
+    "wazuh_rules",
+    "knowledge_docs"
+  ],
+  "top_k": 4,
+  "local_weight": 0.65,
+  "shared_weight": 0.35,
+  "knowledge_dir": "knowledge"
+}

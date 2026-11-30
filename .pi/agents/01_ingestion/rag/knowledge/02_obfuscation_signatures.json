@@ -1,0 +1,26 @@
+[
+  {
+    "id": "ING-OBF-001",
+    "title": "PowerShell Base64 EncodedCommand (-enc / -e) Signature",
+    "category": "obfuscation",
+    "tags": ["powershell", "base64", "encodedcommand", "utf16le"],
+    "content": "PowerShell -EncodedCommand (-e, -en, -enc) takes UTF-16LE Base64 strings. Ingestion decodes both UTF-16LE and UTF-8 variants into raw_attributes['decoded_command'] while preserving the original command_line, then re-extracts embedded URLs, IPs, and domains.",
+    "mitre_ids": ["T1059.001", "T1027"]
+  },
+  {
+    "id": "ING-OBF-002",
+    "title": "Download Cradle & Reflection Obfuscation Patterns",
+    "category": "obfuscation",
+    "tags": ["downloadstring", "webclient", "iex", "frombase64string", "backtick"],
+    "content": "Attackers hide IEX / Invoke-Expression and Net.WebClient DownloadString cradles behind backtick insertion, string concatenation, format operators (-f), or gzip-compressed Base64 blobs. Multi-layer deobfuscation strips escape tokens before preliminary IoC extraction.",
+    "mitre_ids": ["T1059.001", "T1105", "T1027"]
+  },
+  {
+    "id": "ING-OBF-003",
+    "title": "LOLBin Remote Execution and Script Proxy Patterns",
+    "category": "obfuscation",
+    "tags": ["certutil", "mshta", "bitsadmin", "regsvr32", "rundll32"],
+    "content": "Living-off-the-Land binaries such as certutil -urlcache -split -f, mshta javascript:GetObject, regsvr32 /s /n /u /i:, and bitsadmin /transfer embed remote URLs or scriptlets inside command_line arguments. Ingestion preserves process_name, parent_process, and extracted URL/IP IoCs.",
+    "mitre_ids": ["T1218.005", "T1218.010", "T1218.011", "T1197", "T1105"]
+  }
+]

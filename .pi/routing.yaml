@@ -1,0 +1,349 @@
+version: "1.0.0"
+controller: "PIController"
+pi:
+  llm:
+    agent_id: "pi_copilot"
+    tier: "reasoning"
+    recommended_model: "gemini-3.5-flash"
+    provider_mode_env: "PI_COPILOT_PROVIDER_MODE"
+    api_key_env: "PI_COPILOT_API_KEY"
+    model_env: "PI_COPILOT_MODEL"
+    base_url_env: "PI_COPILOT_BASE_URL"
+    fallback_api_key_env: "LLM_API_KEY"
+output_contract:
+  - cause
+  - reasoning
+  - detection
+  - presentation
+
+agents:
+  - agent_id: "01_ingestion"
+    short_name: "ingestion"
+    stage: "ingestion"
+    folder: ".pi/agents/01_ingestion"
+    primary_skill: "parse_and_filter_skill"
+    rag_collection: "pi_ingestion"
+    llm:
+      llm_config_file: "llm.yaml"
+      tier: "fast"
+      api_key_env: "AGENT_01_INGESTION_API_KEY"
+      model_env: "AGENT_01_INGESTION_MODEL"
+      base_url_env: "AGENT_01_INGESTION_BASE_URL"
+      provider_mode_env: "AGENT_01_INGESTION_PROVIDER_MODE"
+    shared_collections:
+      - "wazuh_rules"
+    role: "Parse multi-source logs, decode obfuscation, filter empty/heartbeat noise, persist clean events"
+    aliases:
+      - "ingestion"
+      - "ingest"
+      - "01"
+      - "parse"
+
+  - agent_id: "02_triage"
+    short_name: "triage"
+    stage: "triage"
+    folder: ".pi/agents/02_triage"
+    primary_skill: "error_anomaly_detector_skill"
+    rag_collection: "pi_triage"
+    llm:
+      llm_config_file: "llm.yaml"
+      tier: "fast"
+      api_key_env: "AGENT_02_TRIAGE_API_KEY"
+      model_env: "AGENT_02_TRIAGE_MODEL"
+      base_url_env: "AGENT_02_TRIAGE_BASE_URL"
+      provider_mode_env: "AGENT_02_TRIAGE_PROVIDER_MODE"
+    shared_collections:
+      - "wazuh_rules"
+      - "knowledge_docs"
+    role: "Detect security incidents, operational errors, and anomalies; score severity and confidence"
+    aliases:
+      - "triage"
+      - "detection"
+      - "02"
+      - "anomaly"
+
+  - agent_id: "03_threat_intel"
+    short_name: "threat_intel"
+    stage: "threat_intel"
+    folder: ".pi/agents/03_threat_intel"
+    primary_skill: "ioc_mitre_enricher_skill"
+    rag_collection: "pi_threat_intel"
+    llm:
+      llm_config_file: "llm.yaml"
+      tier: "fast"
+      api_key_env: "AGENT_03_THREAT_INTEL_API_KEY"
+      model_env: "AGENT_03_THREAT_INTEL_MODEL"
+      base_url_env: "AGENT_03_THREAT_INTEL_BASE_URL"
+      provider_mode_env: "AGENT_03_THREAT_INTEL_PROVIDER_MODE"
+    shared_collections:
+      - "mitre_attack"
+      - "threat_feed"
+    role: "Extract and enrich IoCs via CTI feeds, map MITRE ATT&CK techniques, perform self-correction"
+    aliases:
+      - "threat_intel"
+      - "enrichment"
+      - "cti"
+      - "03"
+
+  - agent_id: "04_rca"
+    short_name: "rca"
+    stage: "rca"
+    folder: ".pi/agents/04_rca"
+    primary_skill: "alert_correlation_skill"
+    rag_collection: "pi_rca"
+    llm:
+      llm_config_file: "llm.yaml"
+      tier: "reasoning"
+      api_key_env: "AGENT_04_RCA_API_KEY"
+      model_env: "AGENT_04_RCA_MODEL"
+      base_url_env: "AGENT_04_RCA_BASE_URL"
+      provider_mode_env: "AGENT_04_RCA_PROVIDER_MODE"
+    shared_collections:
+      - "mitre_attack"
+      - "knowledge_docs"
+    role: "Reconstruct process lineage, attack timeline, initial access vector, and Pass-2 correlation"
+    aliases:
+      - "rca"
+      - "correlation"
+      - "root_cause"
+      - "04"
+
+  - agent_id: "05_response"
+    short_name: "response"
+    stage: "response"
+    folder: ".pi/agents/05_response"
+    primary_skill: "containment_playbook_skill"
+    rag_collection: "pi_response"
+    llm:
+      llm_config_file: "llm.yaml"
+      tier: "reasoning"
+      api_key_env: "AGENT_05_RESPONSE_API_KEY"
+      model_env: "AGENT_05_RESPONSE_MODEL"
+      base_url_env: "AGENT_05_RESPONSE_BASE_URL"
+      provider_mode_env: "AGENT_05_RESPONSE_PROVIDER_MODE"
+    shared_collections:
+      - "wazuh_rules"
+      - "mitre_attack"
+    role: "Recommend NIST SP 800-61 containment/remediation actions with HITL and protected-process guardrails"
+    aliases:
+      - "response"
+      - "containment"
+      - "soar"
+      - "05"
+
+  - agent_id: "06_reporting"
+    short_name: "reporting"
+    stage: "reporting"
+    folder: ".pi/agents/06_reporting"
+    primary_skill: "report_and_trace_skill"
+    rag_collection: "pi_reporting"
+    llm:
+      llm_config_file: "llm.yaml"
+      tier: "reasoning"
+      api_key_env: "AGENT_06_REPORTING_API_KEY"
+      model_env: "AGENT_06_REPORTING_MODEL"
+      base_url_env: "AGENT_06_REPORTING_BASE_URL"
+      provider_mode_env: "AGENT_06_REPORTING_PROVIDER_MODE"
+    shared_collections:
+      - "mitre_attack"
+      - "knowledge_docs"
+    role: "Synthesize executive report, CIA impact, Deep RCA, CAPA plan, and 4-stage CorrelationTrace"
+    aliases:
+      - "reporting"
+      - "report"
+      - "06"
+
+passive_pipeline:
+  order:
+    - "01_ingestion"
+    - "02_triage"
+    - "03_threat_intel"
+    - "04_rca"
+    - "05_response"
+    - "06_reporting"
+  branches:
+    dropped_empty:
+      condition: "kept_count == 0"
+      stop_after: "01_ingestion"
+      push_web_alert: false
+    false_positive:
+      condition: "is_incident == false and is_error_alert == false"
+      stop_after: "02_triage"
+      push_web_alert: false
+    incident:
+      condition: "is_incident == true or is_error_alert == true"
+      run_agents:
+        - "03_threat_intel"
+        - "04_rca"
+        - "05_response"
+        - "06_reporting"
+      push_web_alert: true
+
+active_intent_rules:
+  - intent: "full_investigation"
+    description: "End-to-end Pass-2 re-investigation and correlation trace refresh"
+    keywords_vi:
+      - "phân tích toàn bộ"
+      - "điều tra toàn diện"
+      - "truy vết tổng thể"
+      - "kiểm tra lại tất cả"
+      - "đánh giá lại sự cố"
+    keywords_en:
+      - "full investigation"
+      - "deep analysis"
+      - "reanalyze all"
+      - "correlate all"
+      - "end-to-end"
+    agents:
+      - "03_threat_intel"
+      - "04_rca"
+      - "05_response"
+      - "06_reporting"
+    requires_clean_logs: true
+
+  - intent: "threat_intel"
+    description: "IoC lookup, CTI scoring, MITRE ATT&CK mapping, APT attribution"
+    keywords_vi:
+      - "tình báo"
+      - "ip độc hại"
+      - "tên miền"
+      - "mã băm"
+      - "nhóm tấn công"
+      - "kỹ thuật mitre"
+    keywords_en:
+      - "ioc"
+      - "cti"
+      - "threat intel"
+      - "mitre"
+      - "virustotal"
+      - "abuseipdb"
+      - "hash"
+      - "apt"
+      - "ip"
+      - "domain"
+    agents:
+      - "03_threat_intel"
+      - "04_rca"
+    requires_clean_logs: true
+
+  - intent: "rca"
+    description: "Process lineage, initial access vector, timeline correlation"
+    keywords_vi:
+      - "nguyên nhân"
+      - "nguồn gốc"
+      - "tiến trình"
+      - "cây tiến trình"
+      - "dòng thời gian"
+      - "xâm nhập"
+      - "tương quan"
+    keywords_en:
+      - "root cause"
+      - "rca"
+      - "lineage"
+      - "process tree"
+      - "parent process"
+      - "initial access"
+      - "timeline"
+      - "correlate"
+      - "patient zero"
+    agents:
+      - "04_rca"
+      - "03_threat_intel"
+    requires_clean_logs: true
+
+  - intent: "response"
+    description: "Containment playbooks, Wazuh Active Response, HITL adjustment"
+    keywords_vi:
+      - "phản ứng"
+      - "ngăn chặn"
+      - "cô lập"
+      - "chặn ip"
+      - "diệt tiến trình"
+      - "khắc phục"
+      - "không cô lập"
+      - "phê duyệt"
+    keywords_en:
+      - "response"
+      - "containment"
+      - "isolate"
+      - "block ip"
+      - "kill process"
+      - "playbook"
+      - "remediation"
+      - "hitl"
+      - "suppress"
+      - "reprioritize"
+    agents:
+      - "05_response"
+      - "04_rca"
+    requires_clean_logs: true
+
+  - intent: "reporting"
+    description: "Executive summary, CIA impact, Deep RCA, CAPA plan, 4-stage trace"
+    keywords_vi:
+      - "báo cáo"
+      - "tổng hợp"
+      - "tóm tắt"
+      - "tác động cia"
+      - "khuyến nghị"
+    keywords_en:
+      - "report"
+      - "summary"
+      - "executive"
+      - "capa"
+      - "cia"
+      - "sla"
+      - "mtta"
+      - "mttr"
+      - "trace"
+    agents:
+      - "06_reporting"
+      - "04_rca"
+    requires_clean_logs: true
+
+  - intent: "triage"
+    description: "Severity reassessment, anomaly detection, false positive verification"
+    keywords_vi:
+      - "phân loại"
+      - "mức độ"
+      - "nghiêm trọng"
+      - "dương tính giả"
+      - "bất thường"
+      - "lỗi hệ thống"
+    keywords_en:
+      - "triage"
+      - "severity"
+      - "false positive"
+      - "anomaly"
+      - "error"
+      - "score"
+    agents:
+      - "02_triage"
+      - "04_rca"
+    requires_clean_logs: true
+
+  - intent: "ingestion"
+    description: "Re-parse raw logs, decode Base64 commands, filter noise"
+    keywords_vi:
+      - "bóc tách"
+      - "giải mã"
+      - "chuẩn hóa"
+      - "lọc log"
+      - "log thô"
+    keywords_en:
+      - "ingest"
+      - "parse"
+      - "decode"
+      - "base64"
+      - "normalize"
+      - "filter log"
+    agents:
+      - "01_ingestion"
+      - "02_triage"
+    requires_clean_logs: false
+
+fallback_sequence:
+  - "02_triage"
+  - "03_threat_intel"
+  - "04_rca"
+  - "06_reporting"

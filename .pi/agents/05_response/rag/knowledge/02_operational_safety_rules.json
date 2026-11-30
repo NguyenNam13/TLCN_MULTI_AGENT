@@ -1,0 +1,34 @@
+[
+  {
+    "id": "resp-safe-001",
+    "title": "Protected OS Process Non-Termination Guardrail",
+    "category": "operational_safety",
+    "tags": ["lsass.exe", "svchost.exe", "csrss.exe", "smss.exe", "services.exe", "systemd", "protected_process"],
+    "content": "NEVER recommend or execute KILL_PROCESS against critical OS processes (lsass.exe, csrss.exe, smss.exe, wininit.exe, services.exe, svchost.exe, System, systemd). When credential dumping targets lsass.exe, kill the attacker tool process (e.g., procdump.exe, rundll32.exe), never lsass.exe itself.",
+    "mitre_ids": ["T1003.001"]
+  },
+  {
+    "id": "resp-safe-002",
+    "title": "Critical Server & Domain Controller No-Isolate Policy",
+    "category": "operational_safety",
+    "tags": ["domain_controller", "dc01", "no_isolate", "hitl", "analyst_feedback"],
+    "content": "When analyst_feedback identifies an asset as a Domain Controller, core database, or explicitly forbids host isolation ('do not isolate', 'không cô lập'), suppress ISOLATE_HOST and pivot to targeted BLOCK_IP and non-critical KILL_PROCESS.",
+    "mitre_ids": []
+  },
+  {
+    "id": "resp-safe-003",
+    "title": "HITL Mandatory Approval for High-Risk Actions",
+    "category": "hitl_policy",
+    "tags": ["hitl", "approval", "isolate_host", "block_ip", "wazuh_active_response", "revoke_user"],
+    "content": "High-risk containment actions (ISOLATE_HOST, BLOCK_IP, REVOKE_USER, RESET_PASSWORD, WAZUH_ACTIVE_RESPONSE) MUST keep require_human_approval=True and is_approved=None until an authorized SOC analyst submits an explicit HITLDecision.",
+    "mitre_ids": []
+  },
+  {
+    "id": "resp-safe-004",
+    "title": "Built-In System Account Exclusion",
+    "category": "operational_safety",
+    "tags": ["system", "local_service", "network_service", "root", "revoke_user"],
+    "content": "Do not generate REVOKE_USER or RESET_PASSWORD actions for built-in OS service accounts (NT AUTHORITY\\SYSTEM, LOCAL SERVICE, NETWORK SERVICE, root) to prevent catastrophic service outage.",
+    "mitre_ids": []
+  }
+]

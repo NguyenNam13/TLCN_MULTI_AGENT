@@ -1,0 +1,35 @@
+[
+  {
+    "id": "resp-nist-001",
+    "title": "NIST SP 800-61 Containment Prioritization for Active C2",
+    "category": "containment",
+    "tags": ["nist", "c2", "block_ip", "isolate_host", "firewall-drop", "priority"],
+    "content": "When active C2 communication to a verified malicious public IP is observed, prioritize perimeter BLOCK_IP / Wazuh firewall-drop (Priority 1) alongside endpoint ISOLATE_HOST (Priority 1-2) to halt data exfiltration before process termination.",
+    "mitre_ids": ["T1071", "T1105"],
+    "rules": ["firewall-drop", "host-isolate"]
+  },
+  {
+    "id": "resp-nist-002",
+    "title": "Pre-Response Forensic Snapshot Preservation",
+    "category": "evidence_preservation",
+    "tags": ["snapshot", "forensics", "kill_process", "volatility", "memory"],
+    "content": "Before executing KILL_PROCESS or ISOLATE_HOST, capture volatile memory/process state, open network sockets, and command-line metadata via the ActionScriptBundle pre-response snapshot hooks so DFIR root cause evidence is not lost.",
+    "mitre_ids": ["T1059"]
+  },
+  {
+    "id": "resp-nist-003",
+    "title": "Credential Compromise Eradication Sequence",
+    "category": "eradication",
+    "tags": ["phishing", "credential", "revoke_user", "reset_password", "4624", "4625"],
+    "content": "For credential access or phishing incidents, pair REVOKE_USER (terminate active sessions/tokens) with RESET_PASSWORD for affected non-system accounts, and block the authenticating external IP.",
+    "mitre_ids": ["T1078", "T1110", "T1566"]
+  },
+  {
+    "id": "resp-nist-004",
+    "title": "Recovery & Rollback Readiness",
+    "category": "recovery",
+    "tags": ["rollback", "patch_system", "recovery", "verification"],
+    "content": "Every automated containment action must carry a paired rollback script (e.g., unblock IP, un-isolate host) and pass post-remediation verification checks prior to returning the asset to production.",
+    "mitre_ids": ["T1190"]
+  }
+]

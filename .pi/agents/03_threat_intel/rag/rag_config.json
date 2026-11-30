@@ -1,0 +1,12 @@
+{
+  "agent_id": "03_threat_intel",
+  "collection_name": "pi_threat_intel",
+  "shared_collections": [
+    "mitre_attack",
+    "threat_feed"
+  ],
+  "top_k": 4,
+  "local_weight": 0.65,
+  "shared_weight": 0.35,
+  "knowledge_dir": "knowledge"
+}

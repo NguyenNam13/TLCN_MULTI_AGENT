@@ -1,0 +1,12 @@
+{
+  "agent_id": "05_response",
+  "collection_name": "pi_response",
+  "shared_collections": [
+    "wazuh_rules",
+    "mitre_attack"
+  ],
+  "top_k": 4,
+  "local_weight": 0.65,
+  "shared_weight": 0.35,
+  "knowledge_dir": "knowledge"
+}
