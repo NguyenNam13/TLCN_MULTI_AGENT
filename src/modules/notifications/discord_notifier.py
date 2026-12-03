@@ -29,6 +29,8 @@ from src.lib.rbac import extract_action_type_str
 from src.lib.schemas import DiscordDeliveryResult, IncidentReport
 from src.lib.state import IncidentState
 from src.lib.time_utils import format_vn_time
+from src.modules.reporting.evidence_ioc_mitre import extract_trigger_snapshot
+from src.modules.reporting.metrics_impact import TITLE_SEVERITY_RE
 
 logger = logging.getLogger("SOCDiscordNotifier")
 
@@ -150,12 +152,67 @@ class SOCDiscordNotifier:
             return "Theo báo cáo chi tiết"
         return ", ".join(hosts[:5]) if hosts else "Chưa xác định"
 
+    @staticmethod
+    def _format_embed_title(sev: str, raw_title: str, incident_id: str) -> str:
+        """Build Discord embed title without duplicating an existing `[SEVERITY]` prefix."""
+        title_str = str(raw_title or "").strip() or incident_id
+        if TITLE_SEVERITY_RE.search(title_str):
+            return _truncate(title_str, 250)
+        return _truncate(f"[{sev}] {title_str}", 250)
+
+    @staticmethod
+    def _extract_concise_rca_for_discord(
+        rca_summary: str,
+        *,
+        initial_vector: str = "",
+        max_len: int = 950,
+    ) -> str:
+        """Prioritize LLM Cognitive Narrative before static headers so 950-char Discord limit keeps unique reasoning."""
+        raw = str(rca_summary or "").strip()
+        if not raw:
+            return "Chưa có phân tích nguyên nhân gốc rễ."
+        marker = "LLM Cognitive Narrative"
+        if marker in raw:
+            idx = raw.find(marker)
+            lines = raw[idx:].splitlines()
+            narrative = "\n".join(lines[1:] if len(lines) > 1 else lines).strip()
+            if narrative:
+                prefix = f"**Vector:** {initial_vector}\n" if initial_vector else ""
+                return _truncate(f"{prefix}{narrative}", max_len)
+        return _truncate(raw, max_len)
+
+    @staticmethod
+    def _format_trigger_field_value(snap: Dict[str, Any]) -> str:
+        """Format compact trigger evidence lines for Discord field."""
+        lines: List[str] = []
+        rule_id = str(snap.get("rule_id") or "").strip()
+        rule_desc = str(snap.get("rule_description") or "").strip()
+        if rule_id or rule_desc:
+            r_txt = f"Rule `{rule_id}`" if rule_id else "Wazuh Rule"
+            if rule_desc:
+                r_txt = f"{r_txt} — {rule_desc}"
+            lines.append(f"**Cảnh báo:** {r_txt}")
+        proc = str(snap.get("process") or "").strip()
+        cmd = str(snap.get("command_line") or "").strip()
+        if proc or cmd:
+            p_txt = f"`{proc}`" if proc else "`N/A`"
+            c_txt = f" | `{_truncate(cmd, 140)}`" if cmd else ""
+            lines.append(f"**Tiến trình:** {p_txt}{c_txt}")
+        if snap.get("decoded_command"):
+            lines.append(f"**Giải mã Base64:** `{_truncate(snap['decoded_command'], 160)}`")
+        if snap.get("target_file"):
+            lines.append(f"**Tệp mục tiêu:** `{_truncate(snap['target_file'], 160)}`")
+        if snap.get("external_ips"):
+            ips_str = ", ".join(f"`{ip}`" for ip in snap["external_ips"][:3])
+            lines.append(f"**IP ngoại lai:** {ips_str}")
+        return _truncate("\n".join(lines), 950) if lines else ""
+
     def build_discord_payload(
         self,
         report: IncidentReport,
         state: Optional[IncidentState] = None,
     ) -> Dict[str, Any]:
-        """Build a Discord Webhook JSON payload with severity embed, advisory actions, and measured timings."""
+        """Build a Discord Webhook JSON payload with severity embed, trigger evidence, and measured timings."""
         incident_id = self._resolve_incident_id(report, state)
         sev = str(
             getattr(report, "severity", None)
@@ -170,11 +227,21 @@ class SOCDiscordNotifier:
         hosts = self._extract_hosts(report, state)
         created_ict = format_vn_time(getattr(report, "created_at", None), "%Y-%m-%d %H:%M:%S (ICT)")
 
-        rca_summary = ""
+        rca_raw = ""
+        initial_vector = ""
         if state is not None and getattr(state, "rca_result", None) is not None:
-            rca_summary = str(getattr(state.rca_result, "root_cause_summary", "") or "").strip()
-        if not rca_summary:
-            rca_summary = str(getattr(report, "executive_summary", "") or "Xem tệp báo cáo đính kèm.").strip()
+            rca_raw = str(getattr(state.rca_result, "root_cause_summary", "") or "").strip()
+            initial_vector = str(getattr(state.rca_result, "initial_access_vector", "") or "").strip()
+        if not rca_raw:
+            rca_raw = str(getattr(report, "executive_summary", "") or "Xem tệp báo cáo đính kèm.").strip()
+        rca_field_val = self._extract_concise_rca_for_discord(
+            rca_raw,
+            initial_vector=initial_vector,
+            max_len=950,
+        )
+
+        trigger_snap = extract_trigger_snapshot(state, report)
+        trigger_field_val = self._format_trigger_field_value(trigger_snap)
 
         actions = list(getattr(report, "action_plan", None) or [])
         if not actions and state is not None:
@@ -197,17 +264,24 @@ class SOCDiscordNotifier:
         t_rep = str(getattr(op, "report_latency_display", None) or "N/A")
         exec_mode = str(getattr(op, "execution_mode_label", None) or "Deterministic / Rule-Fallback")
 
-        embed: Dict[str, Any] = {
-            "title": _truncate(f"[{sev}] {getattr(report, 'incident_title', '') or incident_id}", 250),
-            "description": _truncate(getattr(report, "executive_summary", "") or rca_summary, 1800),
-            "color": color,
-            "fields": [
-                {"name": "Mã sự cố", "value": f"`{incident_id}`", "inline": True},
-                {"name": "Loại tấn công", "value": _truncate(attack_type, 250), "inline": True},
-                {"name": "Thiết bị phát hiện", "value": _truncate(hosts, 250), "inline": True},
+        fields: List[Dict[str, Any]] = [
+            {"name": "Mã sự cố", "value": f"`{incident_id}`", "inline": True},
+            {"name": "Loại tấn công", "value": _truncate(attack_type, 250), "inline": True},
+            {"name": "Thiết bị phát hiện", "value": _truncate(hosts, 250), "inline": True},
+        ]
+        if trigger_field_val:
+            fields.append(
+                {
+                    "name": "Bằng chứng kích hoạt (Trigger)",
+                    "value": trigger_field_val,
+                    "inline": False,
+                }
+            )
+        fields.extend(
+            [
                 {
                     "name": "Nguyên nhân gốc (RCA)",
-                    "value": _truncate(rca_summary, 950),
+                    "value": rca_field_val,
                     "inline": False,
                 },
                 {
@@ -224,7 +298,14 @@ class SOCDiscordNotifier:
                     ),
                     "inline": False,
                 },
-            ],
+            ]
+        )
+
+        embed: Dict[str, Any] = {
+            "title": self._format_embed_title(sev, getattr(report, "incident_title", ""), incident_id),
+            "description": _truncate(getattr(report, "executive_summary", "") or rca_raw, 1800),
+            "color": color,
+            "fields": fields,
             "footer": {"text": f"Wazuh SOC PI Console | {created_ict}"},
         }
         return {

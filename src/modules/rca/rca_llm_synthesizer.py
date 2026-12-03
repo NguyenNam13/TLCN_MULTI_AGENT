@@ -122,7 +122,13 @@ def merge_llm_analysis_into_state(state: IncidentState, analysis: RCALLMAnalysis
             not det_vec
             or "unknown" in det_vec_lower
             or "insufficient" in det_vec_lower
-            or det_vec == "Spearphishing / Untrusted Execution"
+            or det_vec
+            in {
+                "Spearphishing / Untrusted Execution",
+                "Untrusted Local Process Execution",
+                "Suspicious Script / PowerShell Execution",
+                "Suspicious Binary Drop / LOLBin Execution",
+            }
         )
         if analysis.refined_initial_access_vector and analysis.refined_initial_access_vector.strip():
             if is_generic_vec or has_feedback:
@@ -135,6 +141,7 @@ def merge_llm_analysis_into_state(state: IncidentState, analysis: RCALLMAnalysis
             or "unknown" in det_type_lower
             or "insufficient" in det_type_lower
             or "unclassified" in det_type_lower
+            or "host system & process anomaly" in det_type_lower
         )
         if analysis.refined_attack_type and analysis.refined_attack_type.strip():
             if is_generic_type or has_feedback:

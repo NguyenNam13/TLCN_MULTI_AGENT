@@ -11,6 +11,7 @@ from design.modules.reporting.docx_exporter import (
     render_docx_title,
 )
 from design.modules.reporting.evidence_ioc_mitre import (
+    format_trigger_snapshot_md,
     render_detailed_findings_report,
     render_detailed_findings_sections,
     render_evidence_citations_md,
@@ -60,6 +61,7 @@ __all__ = [
     "format_cia_assessment_texts",
     "format_compliance_note_text",
     "format_sla_status_text",
+    "format_trigger_snapshot_md",
     "format_verification_gate_labels",
     "render_action_plan_md",
     "render_capa_section_md",

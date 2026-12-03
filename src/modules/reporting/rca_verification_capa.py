@@ -3,7 +3,8 @@
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+import re
+from typing import Any, Dict, List, Optional
 
 from design.modules.reporting.rca_verification_capa import (
     format_verification_gate_labels,
@@ -17,6 +18,7 @@ from src.lib.schemas import (
     VerificationGateItem,
 )
 from src.lib.state import IncidentState
+from src.modules.reporting.evidence_ioc_mitre import extract_trigger_snapshot
 from src.modules.reporting.metrics_impact import (
     collect_evidence_text,
     get_actions,
@@ -40,6 +42,53 @@ __all__ = [
     "extract_finding_field",
     "summarize_verification_gate",
 ]
+
+
+def _extract_llm_cognitive_narrative(rca_summary: str) -> str:
+    """Pull concise LLM cognitive narrative out of rca_summary if present so 7.1 avoids repeating 2.2."""
+    raw = str(rca_summary or "").strip()
+    if not raw:
+        return ""
+    marker = "LLM Cognitive Narrative"
+    if marker in raw:
+        idx = raw.find(marker)
+        tail = raw[idx:]
+        lines = tail.splitlines()
+        body = "\n".join(lines[1:]).strip() if len(lines) > 1 else tail
+        return re.sub(r"\s+", " ", body).strip()
+    return raw
+
+
+def _build_gate4_pending_detail(
+    attack_type: str,
+    snap: Dict[str, Any],
+    is_benign: bool,
+) -> str:
+    """Contextualize Gate 4 post-incident verification guidance per attack type (Option 8B)."""
+    if is_benign:
+        return "Không yêu cầu kiểm chứng khôi phục do sự kiện đã xác minh Dương tính giả (Benign); chỉ cần theo dõi rule tuning."
+    host = snap.get("host") or "endpoint bị ảnh hưởng"
+    proc = snap.get("process") or "tiến trình nghi vấn"
+    target_file = snap.get("target_file") or "tệp thực thi/tạo mới"
+    raw_ext_ips = [str(ip).strip() for ip in (snap.get("external_ips") or []) if str(ip).strip()]
+    ext_ips = ", ".join(raw_ext_ips)
+    atype = (attack_type or "").lower()
+
+    if "credential dumping" in atype or "sam" in atype or "lsass" in atype:
+        return f"Chưa có bằng chứng xác minh đã xóa tệp dump (`{target_file}`), xoay vòng mật khẩu tài khoản cục bộ/đặc quyền và rà soát log đăng nhập bất thường trên `{host}`."
+    if "ransomware" in atype or "encryption" in atype:
+        return f"Chưa có bằng chứng xác minh đã dừng tiến trình mã hóa (`{proc}`), kiểm tra tính toàn vẹn bản sao lưu ngoại tuyến và rà soát tệp bị sửa đổi trên `{host}`."
+    if "binary drop" in atype or "staging" in atype:
+        return f"Chưa có bằng chứng xác minh cách ly/xóa tệp `{target_file}`, đối chiếu hash và quét lại tiến trình `{proc}` trên `{host}`."
+    if "powershell" in atype or "c2" in atype or "reverse shell" in atype or "malware" in atype:
+        if ext_ips:
+            return f"Chưa có bằng chứng xác minh ngắt kết nối tới `{ext_ips}`, rà soát Scheduled Task/Run key và kiểm tra PowerShell Script Block/AMSI log trên `{host}`."
+        return f"Chưa có bằng chứng xác minh nguồn thực thi script, rà soát Scheduled Task/Run key và kiểm tra PowerShell Script Block/AMSI log trên `{host}`."
+    if "brute" in atype or "password spray" in atype or "scanning" in atype:
+        ip_part = f"nguồn `{ext_ips}`" if ext_ips else "IP nguồn đáng ngờ"
+        return f"Chưa có bằng chứng xác minh hiệu lực rule chặn {ip_part} và giám sát nhật ký xác thực/kết nối mới trên `{host}`."
+    rule_tag = f"Rule {snap['rule_id']} / " if snap.get("rule_id") else ""
+    return f"Chưa có bằng chứng kiểm tra hậu khắc phục ({rule_tag}tiến trình `{proc}`) và rà soát baseline trên `{host}`."
 
 
 def extract_finding_field(detailed_findings: str, prefix: str) -> Optional[str]:
@@ -93,26 +142,61 @@ def build_deep_rca_breakdown(
         or extract_finding_field(report.detailed_findings, "- Vector xâm nhập:")
         or "Chưa xác định"
     )
-    rca_summary = (
+    rca_summary_raw = (
         getattr(rca, "root_cause_summary", None)
         or extract_finding_field(report.detailed_findings, "- Tóm tắt nguyên nhân gốc rễ:")
         or ""
     )
+    rca_summary = _extract_llm_cognitive_narrative(rca_summary_raw) or rca_summary_raw
+
+    snap = extract_trigger_snapshot(state, report)
+    proc_hint = f"`{snap['process']}`" if snap.get("process") else "tiến trình nghi vấn"
+    host_hint = f"`{snap['host']}`" if snap.get("host") else "endpoint bị ảnh hưởng"
+    file_hint = f"`{snap['target_file']}`" if snap.get("target_file") else "tệp tin mục tiêu"
+    rule_hint = f"Rule `{snap['rule_id']}`" if snap.get("rule_id") else "cảnh báo SIEM"
+    rule_desc_hint = snap.get("rule_description") or ""
+    atype_lower = str(report.attack_type or "").lower()
 
     text = collect_evidence_text(report, state)
     mitre_codes = {m.upper() for m in (report.mitre_attack_matrix_mapping or [])}
     attack_cat = str(report.attack_category or "").upper()
     has_macro = has_macro_evidence(state, report)
     has_powershell = has_powershell_evidence(state, report)
+    has_cred_dump = (
+        "credential dumping" in atype_lower
+        or any(k in text for k in ("reg save", "hklm\\sam", "hklm\\system", "sam dump", "mimikatz", "sekurlsa", "comsvcs.dll", "ntdsutil"))
+        or any(m.startswith("T1003") for m in mitre_codes)
+    )
     has_cred_brute = (
-        attack_cat == AttackCategory.CREDENTIAL_ACCESS.value
-        or any(m.startswith("T1110") for m in mitre_codes)
-        or any(k in text for k in ("ssh", "brute", "password spray", "4625", "failed password"))
+        not has_cred_dump
+        and (
+            attack_cat == AttackCategory.CREDENTIAL_ACCESS.value
+            or any(m.startswith("T1110") for m in mitre_codes)
+            or any(k in text for k in ("ssh", "brute", "password spray", "4625", "failed password"))
+        )
+    )
+    has_ransomware = (
+        "ransomware" in atype_lower
+        or any(k in text for k in ("ransomware", "ransom", ".locked", "vssadmin delete", "wbadmin delete", "cipher /w"))
+        or any(m.startswith(("T1486", "T1490")) for m in mitre_codes)
+    )
+    has_binary_drop = (
+        not has_powershell
+        and not has_macro
+        and not has_ransomware
+        and (
+            "binary drop" in atype_lower
+            or any(k in text for k in ("file created", "filecreate", "dropped", "executable file", "sdiagnhost"))
+            or bool(snap.get("target_file"))
+        )
     )
     has_network_only = (
         not has_macro
         and not has_powershell
         and not has_cred_brute
+        and not has_cred_dump
+        and not has_ransomware
+        and not has_binary_drop
         and (
             attack_cat == AttackCategory.RECONNAISSANCE.value
             or any(
@@ -123,8 +207,65 @@ def build_deep_rca_breakdown(
         )
     )
 
+    # Case 0A: OS Credential Dumping (SAM / LSASS)
+    if has_cred_dump:
+        cmd_snip = f" (`{snap['command_line']}`)" if snap.get("command_line") else ""
+        proximate = f"Tiến trình {proc_hint} trên {host_hint} thực hiện trích xuất dữ liệu xác thực/registry SAM{cmd_snip}."
+        contributing = (
+            "Endpoint chưa bật LSA Protection (RunAsPPL), Credential Guard hoặc chưa hạn chế quyền chạy công cụ sao lưu hive SAM/SYSTEM."
+        )
+        root_cause = (
+            rca_summary
+            if rca_summary and "Chưa có dữ liệu" not in rca_summary
+            else f"Thiếu kiểm soát đặc quyền truy cập registry SAM/LSASS và giám sát {rule_hint} trên {host_hint}."
+        )
+        five_whys = [
+            f"Why 1: Phát hiện {proc_hint} trích xuất thông tin xác thực qua {rule_hint}{cmd_snip}.",
+            "Why 2: Tài khoản/tiến trình tại thời điểm sự cố có quyền truy cập đọc đối tượng nhạy cảm (SAM/LSASS).",
+            "Why 3: Endpoint chưa cưỡng bức LSA Protection (RunAsPPL) hoặc AppLocker chặn công cụ dump.",
+            f"Why 4 (Root Cause): {root_cause}",
+        ]
+        ishikawa = [
+            {
+                "branch": "Quy trình (Process)",
+                "finding": "Thiếu kiểm soát chặt chẽ quyền quản trị cục bộ và truy cập kho thông tin xác thực.",
+                "countermeasure": "Thu hồi đặc quyền cục bộ thừa và xoay vòng mật khẩu ngay sau cảnh báo T1003.",
+            },
+            {
+                "branch": "Công nghệ (Technology)",
+                "finding": "Chưa bật Credential Guard / LSA Protection (RunAsPPL) và chưa chặn hành vi reg save SAM.",
+                "countermeasure": "Kích hoạt RunAsPPL, ASR Credential Stealing rules và cảnh báo Sysmon truy cập SAM/LSASS.",
+            },
+        ]
+    # Case 0B: Ransomware / Destructive Encryption
+    elif has_ransomware:
+        proximate = f"Tiến trình {proc_hint} trên {host_hint} thực hiện hành vi mã hóa dữ liệu hoặc xóa bản sao dự phòng ({file_hint})."
+        contributing = "Thiếu lớp bảo vệ thư mục trọng yếu (Controlled Folder Access) và chưa cô lập quyền thay đổi Volume Shadow Copy (VSS)."
+        root_cause = (
+            rca_summary
+            if rca_summary and "Chưa có dữ liệu" not in rca_summary
+            else f"Mã độc phá hoại/tống tiền được thực thi trên {host_hint} mà chưa bị chính sách EDR chặn từ đầu."
+        )
+        five_whys = [
+            f"Why 1: Ghi nhận dấu hiệu mã hóa tệp/phá hoại bản sao lưu tại {host_hint} ({rule_hint}).",
+            "Why 2: Tiến trình độc hại có quyền ghi hàng loạt lên thư mục dữ liệu hoặc gọi tiện ích quản trị VSS.",
+            "Why 3: Thiếu Controlled Folder Access và cô lập hành vi xóa Shadow Copy.",
+            f"Why 4 (Root Cause): {root_cause}",
+        ]
+        ishikawa = [
+            {
+                "branch": "Công nghệ (Technology)",
+                "finding": "Thiếu cơ chế chống sửa đổi hàng loạt tệp tin và bảo vệ VSS.",
+                "countermeasure": "Bật Controlled Folder Access, WDAC và chặn hành vi vssadmin/wbadmin trái phép.",
+            },
+            {
+                "branch": "Môi trường (Environment)",
+                "finding": "Dữ liệu trên endpoint chưa tách khỏi quyền ghi liên tục hoặc thiếu backup bất biến.",
+                "countermeasure": "Duy trì Immutable Backup ngoại tuyến và kiểm tra phục hồi định kỳ.",
+            },
+        ]
     # Case 1: Credential Brute-Force / SSH
-    if has_cred_brute:
+    elif has_cred_brute:
         proximate = (
             f"Chuỗi nỗ lực xác thực/đăng nhập bất thường ({initial_vector})."
             if initial_vector and "Chưa xác định" not in initial_vector
@@ -286,33 +427,79 @@ def build_deep_rca_breakdown(
                 "countermeasure": "Bật chính sách chặn macro từ Internet và sandboxing cổng email.",
             },
         ]
-    # Case 5: Dữ liệu RCA tối giản / chưa đủ chi tiết
-    else:
-        has_concrete_rca = bool(
-            rca and initial_vector and "Chưa xác định" not in initial_vector
-        )
+    # Case 4B: Suspicious Binary Drop / Staging
+    elif has_binary_drop:
         proximate = (
-            initial_vector
-            if has_concrete_rca
-            else "Ghi nhận cảnh báo an ninh cần thu thập thêm dữ liệu điều tra trực tiếp."
+            f"Tiến trình {proc_hint} tạo/thả tệp thực thi đáng ngờ ({file_hint}) trên {host_hint} ({rule_hint})."
         )
         contributing = (
-            "Dữ liệu nhật ký hiện có chưa cung cấp đủ ngữ cảnh về lỗ hổng hoặc điểm yếu cấu hình cụ thể."
+            "Endpoint chưa chặn việc tạo hoặc thực thi nhị phân chưa ký số từ các tiến trình tiện ích hệ thống/thư mục tạm."
         )
         root_cause = (
             rca_summary
             if rca_summary and "Chưa có dữ liệu" not in rca_summary
-            else "Chưa đủ bằng chứng để xác định nguyên nhân gốc rễ đầy đủ từ telemetry hiện tại."
+            else f"Thiếu quy tắc AppLocker/WDAC kiểm soát tệp thực thi mới tạo tại {file_hint} trên {host_hint}."
+        )
+        five_whys = [
+            f"Why 1: {rule_hint} phát hiện {proc_hint} thả tệp {file_hint} trên {host_hint}.",
+            "Why 2: Thư mục đích/nhị phân mới chưa bị chính sách kiểm soát ứng dụng ngăn chặn.",
+            "Why 3: Thiếu WDAC/AppLocker hạn chế tệp thực thi không ký số từ tiến trình tiện ích.",
+            f"Why 4 (Root Cause): {root_cause}",
+        ]
+        ishikawa = [
+            {
+                "branch": "Quy trình (Process)",
+                "finding": "Thiếu cơ chế cách ly/xác minh chữ ký số tự động khi có tệp nhị phân mới phát sinh.",
+                "countermeasure": "Bật kiểm tra hash & quarantine tệp thực thi mới ngoài danh mục cho phép.",
+            },
+            {
+                "branch": "Công nghệ (Technology)",
+                "finding": "Chưa bật AppLocker/WDAC và ASR chặn LOLBin thả tệp thực thi.",
+                "countermeasure": "Áp dụng WDAC Allowlist và giám sát Sysmon Event ID 11 liên tục.",
+            },
+        ]
+    # Case 5: Sự cố hệ thống/tiến trình cụ thể hoặc dữ liệu tối giản
+    else:
+        has_concrete_rca = bool(
+            (rca and initial_vector and "Chưa xác định" not in initial_vector)
+            or snap.get("rule_id")
+            or snap.get("process")
+        )
+        desc_part = f" — {rule_desc_hint}" if rule_desc_hint else ""
+        proximate = (
+            f"Ghi nhận {rule_hint}{desc_part} liên quan tiến trình {proc_hint} trên {host_hint} ({initial_vector})."
+            if has_concrete_rca
+            else "Ghi nhận cảnh báo an ninh cần thu thập thêm dữ liệu điều tra trực tiếp."
+        )
+        contributing = (
+            f"Cấu hình giám sát/kiểm soát hành vi đối với {proc_hint} trên {host_hint} cần rà soát sâu hơn để loại trừ sai lệch baseline."
+            if has_concrete_rca
+            else "Dữ liệu nhật ký hiện có chưa cung cấp đủ ngữ cảnh về lỗ hổng hoặc điểm yếu cấu hình cụ thể."
+        )
+        root_cause = (
+            rca_summary
+            if rca_summary and "Chưa có dữ liệu" not in rca_summary
+            else f"Phát sinh bất thường từ {proc_hint} qua {rule_hint}; cần đối chiếu thêm telemetry tiến trình trên {host_hint}."
         )
         five_whys = (
             [
-                f"Why 1: Sự kiện bất thường được ghi nhận qua vector '{proximate}'.",
+                f"Why 1: {rule_hint} kích hoạt trên {host_hint} với tiến trình {proc_hint} ({initial_vector}).",
                 f"Why 2 (Root Cause): {root_cause}",
             ]
             if has_concrete_rca
             else []
         )
-        ishikawa = []
+        ishikawa = (
+            [
+                {
+                    "branch": "Công nghệ (Technology)",
+                    "finding": f"Hành vi của {proc_hint} vượt ngoài baseline bình thường ({rule_hint}).",
+                    "countermeasure": f"Rà soát log hệ thống và tinh chỉnh chính sách kiểm soát cho {proc_hint} trên {host_hint}.",
+                }
+            ]
+            if has_concrete_rca
+            else []
+        )
 
     return DeepRCABreakdown(
         applicable=True,
@@ -414,18 +601,28 @@ def build_verification_gate(
         gate3_detail = f"Đã hoàn tất thực thi {len(executed_actions)}/{len(actions)} hành động ứng phó."
     elif pending_actions:
         gate3_checked = False
-        gate3_detail = f"Chưa hoàn tất thực thi: còn {len(pending_actions)} hành động đang chờ duyệt/chưa chạy."
+        top_act = pending_actions[0]
+        top_type = top_act.action_type.value if hasattr(top_act.action_type, "value") else str(top_act.action_type)
+        gate3_detail = (
+            f"Chưa hoàn tất thực thi: còn {len(pending_actions)} hành động đang chờ duyệt/chưa chạy "
+            f"(ưu tiên `{top_type}` trên `{top_act.target}`)."
+        )
     elif rolled_back_actions:
         gate3_checked = False
         gate3_detail = f"Đã hoàn tác {len(rolled_back_actions)} hành động; chưa duy trì trạng thái cô lập."
     elif actions:
         gate3_checked = False
-        gate3_detail = "Các hành động đề xuất chưa có xác nhận đã thực thi (EXECUTED)."
+        top_act = actions[0]
+        top_type = top_act.action_type.value if hasattr(top_act.action_type, "value") else str(top_act.action_type)
+        gate3_detail = (
+            f"Các hành động đề xuất (vd: `{top_type}` -> `{top_act.target}`) chưa có xác nhận đã thực thi (EXECUTED)."
+        )
     else:
         gate3_checked = False
         gate3_detail = "Chưa có hành động ngăn chặn nào được đề xuất hoặc thực thi."
 
     # Gate 4: Kiểm chứng hậu khắc phục / Toàn vẹn sau khôi phục
+    snap = extract_trigger_snapshot(state, report)
     has_explicit_post_verify = False
     if state is not None:
         checkpoints = state.checkpoints or {}
@@ -445,8 +642,10 @@ def build_verification_gate(
         gate4_detail = "Đã ghi nhận xác minh khôi phục/kiểm tra hậu xử lý trong IncidentState."
     else:
         gate4_checked = False
-        gate4_detail = (
-            "Chưa có bằng chứng quét lại endpoint, kiểm tra hash baseline và giám sát sau khôi phục."
+        gate4_detail = _build_gate4_pending_detail(
+            str(report.attack_type or ""),
+            snap,
+            is_benign,
         )
 
     return [
@@ -556,7 +755,52 @@ def build_capa_plan(
 
     mitre_codes = {m.upper() for m in (report.mitre_attack_matrix_mapping or [])}
     text = collect_evidence_text(report, state)
+    snap = extract_trigger_snapshot(state, report)
+    atype_lower = str(report.attack_type or "").lower()
     mal_iocs = [i for i in (report.ioc_table or []) if i.is_malicious]
+
+    if (
+        "credential dumping" in atype_lower
+        or any(m.startswith("T1003") for m in mitre_codes)
+        or any(k in text for k in ("reg save", "hklm\\sam", "hklm\\system", "sam dump", "mimikatz", "lsass"))
+    ):
+        add_item(
+            item_desc="Bật LSA Protection (RunAsPPL), Credential Guard và hạn chế quyền thực thi reg.exe/truy cập hive SAM/SYSTEM trên endpoint",
+            category="Xác thực & Endpoint",
+            priority="P1",
+            raci="R: Endpoint Eng | A: CISO | C: SecOps | I: IT Ops",
+            timeline="1 tuần",
+            kpi="100% endpoint trọng yếu bật RunAsPPL và giám sát truy cập SAM/LSASS",
+        )
+
+    if (
+        "ransomware" in atype_lower
+        or any(m.startswith(("T1486", "T1490")) for m in mitre_codes)
+        or any(k in text for k in ("ransomware", "ransom", ".locked", "vssadmin delete", "wbadmin delete"))
+    ):
+        add_item(
+            item_desc="Triển khai sao lưu bất biến ngoại tuyến (Immutable Backup), bật Controlled Folder Access và bảo vệ Volume Shadow Copy (VSS)",
+            category="Khôi phục & Endpoint",
+            priority="P1",
+            raci="R: Infra/Endpoint Eng | A: CISO | C: SecOps | I: IT Ops",
+            timeline="1 tuần",
+            kpi="100% dữ liệu trọng yếu có backup ngoại tuyến kiểm thử phục hồi thành công",
+        )
+
+    if (
+        "binary drop" in atype_lower
+        or bool(snap.get("target_file"))
+        or any(k in text for k in ("file created", "filecreate", "dropped", "executable file", "sdiagnhost"))
+    ) and not has_powershell_evidence(state, report):
+        tf_hint = f" (`{snap['target_file']}`)" if snap.get("target_file") else ""
+        add_item(
+            item_desc=f"Áp dụng AppLocker/WDAC chặn thực thi tệp nhị phân chưa ký số từ thư mục Temp/AppData/Public{tf_hint} và giám sát Sysmon Event ID 11",
+            category="Công nghệ (Preventive)",
+            priority="P1",
+            raci="R: Endpoint Eng | A: CISO | C: SecOps | I: IT Ops",
+            timeline="1-2 tuần",
+            kpi="Chặn 100% tệp thực thi không ký số chạy từ thư mục người dùng/tạm",
+        )
 
     if any(m.startswith("T1059.001") for m in mitre_codes) or has_powershell_evidence(state, report):
         add_item(

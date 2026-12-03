@@ -633,6 +633,7 @@ def synthesize_with_llm(
         incident_state=state,
         model_tier="reasoning",
         temperature=0.15,
+        max_tokens=3072,
         agent_name="ReportingAgent",
     )
 

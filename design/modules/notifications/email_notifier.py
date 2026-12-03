@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import re
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 from design.tokens.colors import EMAIL_PALETTE, EMAIL_SEVERITY_PALETTE
@@ -39,6 +40,102 @@ def describe_action_status_label(
     return "Đề xuất cho SOC (Chưa thực thi)"
 
 
+def _format_inline_escaped_md(escaped_text: str) -> str:
+    """Convert inline **bold** and `code` on ALREADY HTML-escaped text cleanly."""
+    with_code = re.sub(
+        r"`([^`]+)`",
+        r'<code style="background:#eef2f7;padding:1px 4px;border-radius:3px;font-family:monospace;font-size:12px;">\1</code>',
+        escaped_text,
+    )
+    return re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", with_code)
+
+
+def _format_exec_summary_html(exec_summary: str, pal: Mapping[str, str]) -> str:
+    """Render markdown-formatted executive summary into structured Gmail-safe HTML lines."""
+    raw = str(exec_summary or "").strip()
+    if not raw:
+        return f'<div style="margin-top:8px;color:{pal["text_dark"]};">Không có tóm tắt điều hành.</div>'
+
+    parts: list[str] = []
+    for raw_line in raw.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            parts.append('<div style="height:6px;"></div>')
+            continue
+        if stripped.startswith("#"):
+            heading_txt = _format_inline_escaped_md(_esc(stripped.lstrip("#").strip()))
+            parts.append(
+                f'<div style="margin:8px 0 4px 0;font-size:13px;font-weight:700;color:{pal["text_dark"]};">{heading_txt}</div>'
+            )
+        elif stripped.startswith(("- ", "+ ")):
+            item_txt = _format_inline_escaped_md(_esc(stripped[2:].strip()))
+            parts.append(
+                f'<div style="margin:2px 0 2px 10px;color:{pal["text_dark"]};">&#8226; {item_txt}</div>'
+            )
+        else:
+            line_txt = _format_inline_escaped_md(_esc(stripped))
+            parts.append(f'<div style="margin:3px 0;color:{pal["text_dark"]};">{line_txt}</div>')
+    return "\n".join(parts)
+
+
+def _build_trigger_card_html(
+    trigger_evidence: Optional[Mapping[str, Any]],
+    pal: Mapping[str, str],
+    sev_fg: str,
+    sev_bg: str,
+) -> str:
+    """Render a highlighted Trigger Evidence card at the top of the email body."""
+    if not isinstance(trigger_evidence, Mapping) or not trigger_evidence:
+        return ""
+    rows: list[str] = []
+    rule_id = str(trigger_evidence.get("rule_id") or "").strip()
+    rule_desc = str(trigger_evidence.get("rule_description") or "").strip()
+    if rule_id or rule_desc:
+        r_val = f"Rule {_esc(rule_id)}" if rule_id else "Wazuh Rule"
+        if rule_desc:
+            r_val = f"{r_val} — {_esc(rule_desc)}"
+        rows.append(f'<div><strong>Cảnh báo kích hoạt:</strong> {r_val}</div>')
+
+    proc = str(trigger_evidence.get("process") or "").strip()
+    parent = str(trigger_evidence.get("parent_process") or "").strip()
+    cmd = str(trigger_evidence.get("command_line") or "").strip()
+    if proc or cmd:
+        proc_disp = f'<code style="font-family:monospace;">{_esc(proc)}</code>' if proc else "N/A"
+        if parent:
+            proc_disp = f'<code style="font-family:monospace;">{_esc(parent)}</code> &rarr; {proc_disp}'
+        cmd_disp = f' &nbsp;|&nbsp; <code style="font-family:monospace;word-break:break-all;">{_esc(cmd)}</code>' if cmd else ""
+        rows.append(f'<div style="margin-top:4px;"><strong>Tiến trình &amp; Lệnh:</strong> {proc_disp}{cmd_disp}</div>')
+
+    decoded = str(trigger_evidence.get("decoded_command") or "").strip()
+    if decoded:
+        rows.append(
+            f'<div style="margin-top:4px;"><strong>Giải mã Base64:</strong> '
+            f'<code style="font-family:monospace;word-break:break-all;background:#fff;">{_esc(decoded)}</code></div>'
+        )
+
+    target_file = str(trigger_evidence.get("target_file") or "").strip()
+    if target_file:
+        rows.append(
+            f'<div style="margin-top:4px;"><strong>Tệp mục tiêu:</strong> '
+            f'<code style="font-family:monospace;word-break:break-all;">{_esc(target_file)}</code></div>'
+        )
+
+    ext_ips = [str(ip).strip() for ip in (trigger_evidence.get("external_ips") or []) if str(ip).strip()]
+    if ext_ips:
+        ip_html = ", ".join(f'<code style="font-family:monospace;">{_esc(ip)}</code>' for ip in ext_ips[:4])
+        rows.append(f'<div style="margin-top:4px;"><strong>IP ngoại lai:</strong> {ip_html}</div>')
+
+    if not rows:
+        return ""
+    return (
+        f'<div style="margin:0 0 16px 0;padding:12px 14px;background:{sev_bg};'
+        f'border:1px solid {pal["row_border"]};border-left:4px solid {sev_fg};border-radius:8px;font-size:13px;line-height:1.45;color:{pal["text_dark"]};">'
+        f'<div style="font-weight:700;margin-bottom:6px;color:{sev_fg};">Bằng chứng Kích hoạt Chính (Trigger Evidence)</div>'
+        + "".join(rows)
+        + "</div>"
+    )
+
+
 def build_html_summary(
     *,
     incident_id: str,
@@ -55,6 +152,7 @@ def build_html_summary(
     actions: Sequence[Mapping[str, Any]] = (),
     compliance_note: str = "",
     action_required_count: int = 0,
+    trigger_evidence: Optional[Mapping[str, Any]] = None,
 ) -> str:
     """Render the responsive Gmail-compatible inline-CSS HTML SOC incident summary."""
     sev_fg, sev_bg = get_severity_palette(severity)
@@ -102,6 +200,9 @@ def build_html_summary(
             f'hành động đang chờ xác nhận trên SOC Dashboard.</div>'
         )
 
+    trigger_card_html = _build_trigger_card_html(trigger_evidence, pal, sev_fg, sev_bg)
+    exec_summary_html = _format_exec_summary_html(exec_summary, pal)
+
     return f"""<!DOCTYPE html>
 <html lang="vi">
 <head><meta charset="utf-8"><title>SOC Alert {_esc(incident_id)}</title></head>
@@ -120,12 +221,13 @@ def build_html_summary(
     <tr>
       <td style="padding:20px 24px;">
         {hitl_banner}
+        {trigger_card_html}
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:16px;background:{pal["section_bg"]};border:1px solid {pal["row_border"]};border-radius:8px;">
           <tr>
             <td style="padding:12px 14px;font-size:13px;line-height:1.45;">
               <div><strong>Trạng thái phân tích:</strong> {_esc(status_display)} &nbsp;|&nbsp; <strong>Độ tin cậy:</strong> {_esc(confidence_pct)}</div>
               <div style="margin-top:6px;"><strong>Thời gian phân tích &amp; Khuyến nghị:</strong> <span style="color:{pal["accent_sla"]};font-weight:600;">{_esc(sla_summary or "Đang theo dõi")}</span></div>
-              <div style="margin-top:8px;color:{pal["text_dark"]};">{_esc(exec_summary or "Không có tóm tắt điều hành.")}</div>
+              <div style="margin-top:8px;">{exec_summary_html}</div>
             </td>
           </tr>
         </table>
@@ -186,6 +288,7 @@ def build_plain_text_summary(
     actions: Sequence[Mapping[str, Any]] = (),
     compliance_note: str = "",
     action_required_count: int = 0,
+    trigger_evidence: Optional[Mapping[str, Any]] = None,
 ) -> str:
     """Build the multipart plain-text fallback version of the SOC alert email."""
     lines = [
@@ -198,12 +301,34 @@ def build_plain_text_summary(
         f"Thời điểm    : {created_ict}",
         f"Phân tích SLA: {sla_summary or 'Đang theo dõi'}",
         f"HITL chờ     : {action_required_count} hành động",
-        "",
-        "1. TÓM TẮT ĐIỀU HÀNH:",
-        exec_summary or "Không có tóm tắt.",
-        "",
-        "2. KỸ THUẬT MITRE ATT&CK:",
     ]
+    if isinstance(trigger_evidence, Mapping):
+        trig_lines: list[str] = []
+        if trigger_evidence.get("rule_id") or trigger_evidence.get("rule_description"):
+            trig_lines.append(
+                f"  - Rule: {trigger_evidence.get('rule_id') or 'N/A'} — {trigger_evidence.get('rule_description') or ''}".rstrip(" —")
+            )
+        if trigger_evidence.get("process") or trigger_evidence.get("command_line"):
+            trig_lines.append(
+                f"  - Process/Cmd: {trigger_evidence.get('process') or 'N/A'} | {trigger_evidence.get('command_line') or ''}".rstrip(" |")
+            )
+        if trigger_evidence.get("decoded_command"):
+            trig_lines.append(f"  - Decoded Base64: {trigger_evidence.get('decoded_command')}")
+        if trigger_evidence.get("target_file"):
+            trig_lines.append(f"  - Target File: {trigger_evidence.get('target_file')}")
+        if trigger_evidence.get("external_ips"):
+            trig_lines.append(f"  - External IPs: {', '.join(trigger_evidence['external_ips'][:4])}")
+        if trig_lines:
+            lines.extend(["", "0. BẰNG CHỨNG KÍCH HOẠT (TRIGGER EVIDENCE):", *trig_lines])
+    lines.extend(
+        [
+            "",
+            "1. TÓM TẮT ĐIỀU HÀNH:",
+            exec_summary or "Không có tóm tắt.",
+            "",
+            "2. KỸ THUẬT MITRE ATT&CK:",
+        ]
+    )
     if mitre_techniques:
         for tech in mitre_techniques[:8]:
             lines.append(

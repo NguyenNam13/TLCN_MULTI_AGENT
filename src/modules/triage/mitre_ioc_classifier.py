@@ -7,7 +7,12 @@ import importlib
 import re
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-from src.lib.event_mitre_utils import extract_event_mitre_ids, infer_tactics_from_mitre
+from src.lib.event_mitre_utils import (
+    extract_event_mitre_ids,
+    infer_tactics_from_mitre,
+    resolve_credential_subtype,
+    resolve_malware_subtype,
+)
 from src.lib.network_utils import DEFAULT_CLEAN_IPS
 from src.lib.schemas import AttackCategory, IoCItem, ParsedEvent, SeverityLevel
 
@@ -221,6 +226,7 @@ def classify_attack_category_and_type(
                 "promptforcredential", "creduiprompt", "wincredui.dll", "credui.dll",
                 "bad password", "credential enumeration", "special privileges",
                 "mimikatz", "dumpert", "sekurlsa", "sam dump", "ntds.dit",
+                "reg save", "hklm\\sam", "hklm\\system", "hklm\\security", "sam hive",
                 "ntdsutil", "harddiskvolumeshadowcopy", "kerberoast",
                 "failed password", "invalid user", "authentication failure",
                 "authentication error", "possible break-in attempt",
@@ -285,6 +291,10 @@ def classify_attack_category_and_type(
         or any(t.startswith(("T1046", "T1018", "T1595", "T1087")) for t in resolved_mitre)
     )
 
+    has_encoded_payload = any(
+        "encoded_payload" in (e.raw_attributes or {}) or "decoded_command" in (e.raw_attributes or {})
+        for e in events
+    )
     is_malware = (
         any(
             k in combined_cmd_desc
@@ -293,15 +303,17 @@ def classify_attack_category_and_type(
                 "schtasks", "malware", "trojan", "emotet", "reverse shell",
                 "beacon", "payload.exe", "payload.ps1", "certutil", "meterpreter",
                 "bitsadmin", "httplistener", "regsvr32", "vssadmin", "mshta", "msbuild",
+                "ransomware", "ransom", ".locked", "cipher /w", "sdiagnhost",
+                "executable file", "file created", "filecreate",
             )
         )
         or bool(re.search(r"(?<![a-z0-9])c2(?![a-z0-9])", combined_cmd_desc))
+        or has_encoded_payload
+        or any(g in all_groups for g in ("malware", "c2", "sysmon_file_create"))
         or any(
-            "encoded_payload" in (e.raw_attributes or {}) or "decoded_command" in (e.raw_attributes or {})
-            for e in events
+            t.startswith(("T1059", "T1027", "T1071", "T1105", "T1053", "T1197", "T1486", "T1490"))
+            for t in resolved_mitre
         )
-        or any(g in all_groups for g in ("malware", "c2"))
-        or any(t.startswith(("T1059", "T1027", "T1071", "T1105", "T1053", "T1197")) for t in resolved_mitre)
     )
 
     if is_web:
@@ -311,11 +323,23 @@ def classify_attack_category_and_type(
     if is_lateral:
         return AttackCategory.LATERAL_MOVEMENT, "Lateral Movement & Remote Execution", ["Lateral Movement"]
     if is_cred:
-        return AttackCategory.CREDENTIAL_ACCESS, "Password Spraying & Credential Theft", ["Credential Access", "Initial Access"]
+        cred_type, cred_tactics = resolve_credential_subtype(combined_cmd_desc, resolved_mitre)
+        return AttackCategory.CREDENTIAL_ACCESS, cred_type, cred_tactics
     if is_recon:
         return AttackCategory.RECONNAISSANCE, "Network Scanning & Service Discovery", ["Reconnaissance", "Discovery"]
     if is_malware:
-        return AttackCategory.MALWARE, "Endpoint Malware & C2 Reverse Shell", ["Execution", "Command and Control", "Defense Evasion"]
+        malware_type = resolve_malware_subtype(
+            combined_cmd_desc,
+            all_groups,
+            resolved_mitre,
+            has_encoded_payload=has_encoded_payload,
+        )
+        tactics = infer_tactics_from_mitre(resolved_mitre) or ["Execution", "Defense Evasion"]
+        if malware_type == "Endpoint Malware & C2 Reverse Shell":
+            tactics = ["Execution", "Command and Control", "Defense Evasion"]
+        return AttackCategory.MALWARE, malware_type, tactics
+    if all_descs.strip() or any(e.process_name for e in events):
+        return AttackCategory.UNKNOWN, "Host System & Process Anomaly", infer_tactics_from_mitre(resolved_mitre)
     return AttackCategory.UNKNOWN, "Unclassified Security Incident", infer_tactics_from_mitre(resolved_mitre)
 
 

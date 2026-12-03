@@ -23,6 +23,7 @@ from src.modules.reporting.evidence_ioc_mitre import (
     build_ioc_table,
     extract_mitre_mapping,
     extract_scope,
+    extract_trigger_snapshot,
     is_external_ip,
     parse_file_hashes,
 )
@@ -121,6 +122,7 @@ __all__ = [
     "extract_mitre_mapping",
     "extract_scope",
     "extract_synthesis_texts",
+    "extract_trigger_snapshot",
     "format_duration_vi",
     "format_synthesis_advisory",
     "generate_docx_report",

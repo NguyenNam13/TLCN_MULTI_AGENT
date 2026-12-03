@@ -4,17 +4,19 @@
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from design.modules.reporting.evidence_ioc_mitre import (
+    format_trigger_snapshot_md,
     render_detailed_findings_report,
     render_evidence_citations_md,
     render_executive_summary_bullets,
     render_rollback_audit_table_md,
 )
 from design.tokens.status_labels import DEFAULT_ORGANIZATION_NAME
+from src.lib.event_mitre_utils import extract_decoded_command
 from src.lib.network_utils import is_external_ip as lib_is_external_ip, parse_file_hash_tokens
-from src.lib.schemas import AttackCategory, IncidentStatus, IoCItem, RecommendedAction
+from src.lib.schemas import AttackCategory, IncidentReport, IncidentStatus, IoCItem, RecommendedAction
 from src.lib.state import IncidentState
 from src.lib.text_utils import MITRE_CODE_RE
 from src.modules.reporting.metrics_impact import (
@@ -33,12 +35,134 @@ __all__ = [
     "build_executive_summary",
     "extract_mitre_mapping",
     "extract_scope",
+    "extract_trigger_snapshot",
     "is_external_ip",
     "parse_file_hashes",
     "build_ioc_table",
 ]
 
 _IGNORED_CITATIONS = frozenset({"n/a", "na", "none", "null", "-"})
+
+
+def _clip_snapshot_str(text: Any, max_len: int = 180) -> str:
+    """Collapse internal whitespace and truncate cleanly for trigger snapshot display."""
+    cleaned = re.sub(r"\s+", " ", str(text or "")).strip()
+    if len(cleaned) <= max_len:
+        return cleaned
+    return cleaned[: max_len - 3].rstrip() + "..."
+
+
+def extract_trigger_snapshot(
+    state: Optional[IncidentState] = None,
+    report: Optional[IncidentReport] = None,
+) -> Dict[str, Any]:
+    """
+    Trích xuất dấu hiệu kích hoạt cốt lõi (Wazuh rule, process/cmd, decoded Base64,
+    tệp mục tiêu, IP ngoại lai) trực tiếp từ sự kiện/RCA đã kiểm chứng trong state/report.
+    """
+    snapshot: Dict[str, Any] = {
+        "rule_id": "",
+        "rule_description": "",
+        "host": "",
+        "user": "",
+        "process": "",
+        "parent_process": "",
+        "command_line": "",
+        "decoded_command": "",
+        "target_file": "",
+        "external_ips": [],
+        "title_suffix": "",
+    }
+    ext_ips: List[str] = []
+    seen_ips: Set[str] = set()
+
+    def _add_ext_ip(candidate: Optional[str]) -> None:
+        cleaned = str(candidate or "").strip()
+        if cleaned and cleaned not in seen_ips and is_external_ip(cleaned):
+            seen_ips.add(cleaned)
+            ext_ips.append(cleaned)
+
+    events = list(getattr(state, "parsed_events", None) or []) if state is not None else []
+    if events:
+        def _event_priority(evt: Any) -> Tuple[int, int, int, int]:
+            raw = getattr(evt, "raw_attributes", None) or {}
+            try:
+                lvl = int(raw.get("wazuh_rule_level") or 0)
+            except (TypeError, ValueError):
+                lvl = 0
+            has_decoded = 1 if extract_decoded_command(evt) else 0
+            has_cmd = 1 if getattr(evt, "command_line", None) else 0
+            has_file = 1 if (raw.get("targetFilename") or raw.get("target_filename")) else 0
+            return (lvl, has_decoded, has_cmd, has_file)
+
+        primary = max(events, key=_event_priority)
+        raw = getattr(primary, "raw_attributes", None) or {}
+        snapshot["rule_id"] = str(raw.get("wazuh_rule_id") or "").strip()
+        snapshot["rule_description"] = _clip_snapshot_str(raw.get("wazuh_rule_description"), 160)
+
+        for evt in events:
+            if not snapshot["host"]:
+                h = str(getattr(evt, "host_name", "") or "").strip()
+                if h and h.upper() not in {"UNKNOWN", "UNKNOWN-HOST"}:
+                    snapshot["host"] = h
+            if not snapshot["user"]:
+                u = str(getattr(evt, "user_name", "") or "").strip()
+                if u and u.upper() not in {"UNKNOWN", "UNKNOWN-USER"}:
+                    snapshot["user"] = u
+            if not snapshot["decoded_command"]:
+                dec = extract_decoded_command(evt)
+                if dec:
+                    snapshot["decoded_command"] = _clip_snapshot_str(dec, 180)
+            if not snapshot["target_file"]:
+                eraw = getattr(evt, "raw_attributes", None) or {}
+                tf = eraw.get("targetFilename") or eraw.get("target_filename")
+                if tf:
+                    snapshot["target_file"] = _clip_snapshot_str(tf, 180)
+            _add_ext_ip(getattr(evt, "dest_ip", None))
+            _add_ext_ip(getattr(evt, "source_ip", None))
+
+        proc_name = str(getattr(primary, "process_name", "") or "").strip()
+        if not proc_name:
+            ppath = str(getattr(primary, "process_path", "") or "").strip()
+            if ppath:
+                proc_name = ppath.replace("/", "\\").split("\\")[-1]
+        snapshot["process"] = proc_name
+        snapshot["parent_process"] = str(getattr(primary, "parent_process", "") or "").strip()
+        snapshot["command_line"] = _clip_snapshot_str(getattr(primary, "command_line", ""), 180)
+
+    rca = get_rca(state)
+    if rca is not None:
+        ptree = getattr(rca, "process_tree", None) or []
+        pz = next((n for n in ptree if getattr(n, "is_malicious_origin", False)), ptree[0] if ptree else None)
+        if pz is not None:
+            if not snapshot["process"]:
+                snapshot["process"] = str(getattr(pz, "process_name", "") or "").strip()
+            if not snapshot["command_line"]:
+                snapshot["command_line"] = _clip_snapshot_str(getattr(pz, "command_line", ""), 180)
+            if not snapshot["host"] and getattr(pz, "host_name", None):
+                snapshot["host"] = str(pz.host_name).strip()
+
+    if report is not None:
+        for ioc in getattr(report, "ioc_table", None) or []:
+            if str(getattr(ioc, "ioc_type", "")).upper() == "IP":
+                _add_ext_ip(getattr(ioc, "value", None))
+
+    snapshot["external_ips"] = ext_ips
+
+    rule_part = f"Rule {snapshot['rule_id']}" if snapshot["rule_id"] else ""
+    proc_part = snapshot["process"]
+    if rule_part and proc_part:
+        suffix = f"{rule_part} · {proc_part}"
+    elif rule_part:
+        suffix = rule_part
+    elif proc_part:
+        suffix = proc_part
+    elif ext_ips:
+        suffix = ext_ips[0]
+    else:
+        suffix = ""
+    snapshot["title_suffix"] = suffix[:48].strip()
+    return snapshot
 
 
 def extract_scope(state: IncidentState) -> Tuple[List[str], List[str]]:
@@ -105,6 +229,9 @@ def build_executive_summary(
     else:
         action_status_text = "Chưa có hành động khuyến nghị nào được đề xuất."
 
+    trigger_snap = extract_trigger_snapshot(state)
+    trigger_md = format_trigger_snapshot_md(trigger_snap)
+
     return render_executive_summary_bullets(
         organization_name=organization_name,
         incident_id=state.incident_id,
@@ -115,6 +242,7 @@ def build_executive_summary(
         users_str=users_str,
         status_display=status_display,
         action_status_text=action_status_text,
+        trigger_snapshot_md=trigger_md,
     )
 
 
