@@ -25,6 +25,7 @@ from src.lib.rbac import is_critical_system_process
 from src.lib.schemas import IncidentReport
 from src.lib.state import IncidentState
 from src.lib.time_utils import format_vn_time
+from src.modules.reporting.evidence_ioc_mitre import extract_trigger_snapshot
 from src.modules.reporting.impact_assessment import coerce_impact_assessment
 from src.modules.reporting.metrics_impact import (
     coerce_operational_metrics,
@@ -100,6 +101,27 @@ def _add_metadata_paragraphs(
     return metadata_rows
 
 
+def _add_structured_markdown_paragraphs(doc: Any, text: str) -> None:
+    """Split markdown-like summary blocks into clean Word paragraphs instead of one raw blob."""
+    lines = [ln.rstrip() for ln in str(text or "").splitlines()]
+    if not any(ln.strip() for ln in lines):
+        doc.add_paragraph("")
+        return
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            heading_txt = stripped.lstrip("#").strip()
+            p = doc.add_paragraph()
+            p.add_run(heading_txt).bold = True
+        elif stripped.startswith("**") and stripped.endswith("**") and len(stripped) > 4:
+            p = doc.add_paragraph()
+            p.add_run(stripped.strip("*").strip()).bold = True
+        else:
+            doc.add_paragraph(stripped)
+
+
 def export_docx(
     report: IncidentReport,
     state: Optional[Union[IncidentState, str]] = None,
@@ -163,8 +185,39 @@ def export_docx(
     )
     render_docx_metadata(doc, metadata_rows)
 
+    trigger_snap = extract_trigger_snapshot(resolved_state, report)
+    if any(
+        trigger_snap.get(k)
+        for k in ("rule_id", "rule_description", "process", "command_line", "decoded_command", "target_file", "external_ips")
+    ):
+        render_docx_heading(doc, "Dấu hiệu kích hoạt chính (Trigger Evidence)", level=2)
+        p_trig = doc.add_paragraph()
+        if trigger_snap.get("rule_id") or trigger_snap.get("rule_description"):
+            p_trig.add_run("• Cảnh báo kích hoạt: ").bold = True
+            rule_txt = f"Rule {trigger_snap['rule_id']}" if trigger_snap.get("rule_id") else "Wazuh Alert"
+            if trigger_snap.get("rule_description"):
+                rule_txt = f"{rule_txt} — {trigger_snap['rule_description']}"
+            p_trig.add_run(f"{rule_txt}\n")
+        if trigger_snap.get("process") or trigger_snap.get("command_line"):
+            p_trig.add_run("• Tiến trình & Dòng lệnh: ").bold = True
+            proc_txt = trigger_snap.get("process") or "N/A"
+            if trigger_snap.get("parent_process"):
+                proc_txt = f"{trigger_snap['parent_process']} -> {proc_txt}"
+            if trigger_snap.get("command_line"):
+                proc_txt = f"{proc_txt} | Lệnh: {trigger_snap['command_line']}"
+            p_trig.add_run(f"{proc_txt}\n")
+        if trigger_snap.get("decoded_command"):
+            p_trig.add_run("• Lệnh giải mã Base64: ").bold = True
+            p_trig.add_run(f"{trigger_snap['decoded_command']}\n")
+        if trigger_snap.get("target_file"):
+            p_trig.add_run("• Tệp tin mục tiêu: ").bold = True
+            p_trig.add_run(f"{trigger_snap['target_file']}\n")
+        if trigger_snap.get("external_ips"):
+            p_trig.add_run("• IP ngoại lai: ").bold = True
+            p_trig.add_run(", ".join(trigger_snap["external_ips"][:4]))
+
     render_docx_heading(doc, "1. Tóm lược điều hành (Executive Summary)", level=1)
-    doc.add_paragraph(report.executive_summary or "")
+    _add_structured_markdown_paragraphs(doc, report.executive_summary or "")
 
     render_docx_heading(doc, "2. Chi tiết kỹ thuật & Phân tích nguyên nhân (Technical Findings)", level=1)
     doc.add_paragraph(report.detailed_findings or "")

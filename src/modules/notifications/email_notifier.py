@@ -509,6 +509,9 @@ class SOCEmailNotifier:
             )
 
         impact = _coerce_impact_safe(report, state)
+        from src.modules.reporting.evidence_ioc_mitre import extract_trigger_snapshot
+
+        trigger_evidence = extract_trigger_snapshot(state, report)
         return {
             "incident_id": incident_id,
             "title": str(getattr(report, "incident_title", "") or f"Báo cáo Sự cố {incident_id}"),
@@ -524,6 +527,7 @@ class SOCEmailNotifier:
             "actions": actions,
             "compliance_note": getattr(impact, "compliance_note", "") or "",
             "action_required_count": action_required_count,
+            "trigger_evidence": trigger_evidence,
         }
 
     def build_html_summary(

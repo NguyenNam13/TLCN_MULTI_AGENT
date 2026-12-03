@@ -16,6 +16,8 @@ from design.modules.rca.attack_classifier_and_timeline import (
 from src.lib.event_mitre_utils import (
     extract_event_mitre_ids,
     infer_tactics_from_mitre,
+    resolve_credential_subtype,
+    resolve_malware_subtype,
     safe_int,
 )
 from src.lib.mitre_catalog import MITRE_TACTIC_ORDER
@@ -76,8 +78,13 @@ def identify_initial_access_vector(
         return "External Remote Services (RDP/SSH Brute-Force)"
 
     has_web_server = any(app in all_proc_names for app in WEB_SERVER_APPS)
-    web_exploit_terms = ("w3wp", "httpd", "nginx", "tomcat", "webshell", "cve-", "rce", "sql injection", "upload")
-    if has_web_server or any(term in all_descriptions or term in all_cmds_lower for term in web_exploit_terms):
+    web_exploit_terms = ("w3wp", "httpd", "nginx", "tomcat", "webshell", "cve-", "sql injection", "upload")
+    has_web_indicators = (
+        has_web_server
+        or any(term in all_descriptions or term in all_cmds_lower for term in web_exploit_terms)
+        or bool(re.search(r"\b(?:sqli|xss|rce)\b", f"{all_descriptions} {all_cmds_lower}"))
+    )
+    if has_web_indicators:
         if any(p in all_proc_names for p in ("cmd.exe", "powershell.exe", "sh", "bash")):
             return "Exploit Public-Facing Application (Web Exploit)"
 
@@ -89,8 +96,24 @@ def identify_initial_access_vector(
     if any(rid in {"60106", "60100"} for rid in all_rule_ids) or "unusual external ip" in all_descriptions:
         return "Valid Accounts (Compromised Credentials)"
 
+    if any(k in all_cmds_lower or k in all_descriptions for k in ("reg save", "hklm\\sam", "hklm\\system", "hklm\\security", "mimikatz", "sekurlsa", "lsass", "comsvcs.dll", "ntdsutil")):
+        return "Local Credential Dumping Execution"
+
+    if any(k in all_cmds_lower or k in all_descriptions for k in ("vssadmin", "ransom", ".locked", "wbadmin delete", "cipher /w")):
+        return "Local Ransomware / Destructive Execution"
+
+    if any(p in all_proc_names for p in ("powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe")) or "powershell" in all_cmds_lower:
+        return "Suspicious Script / PowerShell Execution"
+
+    if (
+        any(k in all_descriptions for k in ("file created", "filecreate", "dropped", "executable", "binary"))
+        or "sysmon_file_create" in all_groups
+        or any(p in LOLBINS for p in all_proc_names)
+    ):
+        return "Suspicious Binary Drop / LOLBin Execution"
+
     if process_tree:
-        return "Spearphishing / Untrusted Execution"
+        return "Untrusted Local Process Execution"
 
     return "Unknown / Unclassified Initial Access"
 
@@ -343,6 +366,7 @@ def classify_confirmed_attack_and_scope(
                 "failed logins", "multiple failed", "password spraying", "unusual external ip",
                 "credential", "failed password", "invalid user", "authentication failure",
                 "mimikatz", "sekurlsa", "comsvcs.dll", "minidump", "ntdsutil", "ntds.dit", "dumpert",
+                "reg save", "hklm\\sam", "hklm\\system", "hklm\\security", "sam hive", "sam dump",
             )
         )
         or any(rid in {"60105", "60106", "60115"} for rid in all_rule_ids)
@@ -362,10 +386,18 @@ def classify_confirmed_attack_and_scope(
         or any(rid in {"5710", "5712", "5715"} for rid in all_rule_ids)
         or any(g in all_groups for g in ("network_scan", "reconnaissance", "port_scan", "vulnerability_scan"))
     )
+    has_encoded_payload = any(
+        "encoded_payload" in (e.raw_attributes or {}) or "decoded_command" in (e.raw_attributes or {})
+        for e in events
+    )
+    resolved_mitre = extract_event_mitre_ids(events)
     is_malware = (
         any(
             k in initial_vector.lower()
-            for k in ("spearphishing attachment", "office macro", "drive-by", "macro", "malware", "powershell", "c2", "trojan")
+            for k in (
+                "spearphishing attachment", "office macro", "drive-by", "macro",
+                "malware", "powershell", "c2", "trojan", "ransomware", "binary drop",
+            )
         )
         or any(
             k in combined_text
@@ -374,14 +406,13 @@ def classify_confirmed_attack_and_scope(
                 "schtasks", "malware", "trojan", "emotet", "reverse shell",
                 "beacon", "payload.exe", "payload.ps1", "certutil", "meterpreter",
                 "bitsadmin", "mshta", "regsvr32", "vssadmin", "ransomware",
+                "ransom", ".locked", "cipher /w", "sdiagnhost", "executable file",
+                "file created", "filecreate",
             )
         )
         or bool(re.search(r"(?<![a-z0-9])c2(?![a-z0-9])", combined_text))
-        or any(
-            "encoded_payload" in (e.raw_attributes or {}) or "decoded_command" in (e.raw_attributes or {})
-            for e in events
-        )
-        or any(g in all_groups for g in ("malware", "c2"))
+        or has_encoded_payload
+        or any(g in all_groups for g in ("malware", "c2", "sysmon_file_create"))
         or any(p in LOLBINS for p in all_proc_names)
     )
 
@@ -393,13 +424,18 @@ def classify_confirmed_attack_and_scope(
     if is_web:
         confirmed_attack_type = "Exploit Public-Facing Web Application"
     elif is_cred:
-        confirmed_attack_type = "Password Spraying & Credential Theft"
+        confirmed_attack_type, _ = resolve_credential_subtype(combined_text, resolved_mitre)
     elif is_recon:
         confirmed_attack_type = "Network Scanning & Service Discovery"
     elif is_malware:
-        confirmed_attack_type = "Endpoint Malware & C2 Reverse Shell"
+        confirmed_attack_type = resolve_malware_subtype(
+            combined_text,
+            all_groups,
+            resolved_mitre,
+            has_encoded_payload=has_encoded_payload,
+        )
     else:
-        confirmed_attack_type = "Endpoint Malware & C2 Reverse Shell"
+        confirmed_attack_type = "Host System & Process Anomaly"
 
     hosts = sorted({e.host_name for e in events if e.host_name and e.host_name.upper() not in {"UNKNOWN", ""}})
     users = sorted({e.user_name for e in events if e.user_name and e.user_name.upper() not in {"UNKNOWN", ""}})

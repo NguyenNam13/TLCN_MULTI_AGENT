@@ -6,6 +6,7 @@ and MITRE technique-prefix to tactic inference.
 """
 
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+import re
 
 from src.lib.mitre_catalog import MITRE_PREFIX_TACTIC_MAP, MITRE_TACTIC_ORDER
 from src.lib.text_utils import deduplicate_preserve_order
@@ -164,10 +165,132 @@ def infer_tactics_from_mitre(
     return ordered_result
 
 
+def resolve_credential_subtype(
+    combined_cmd_desc: str,
+    mitre_ids: Iterable[str] = (),
+) -> Tuple[str, List[str]]:
+    """Differentiate OS credential dumping (SAM/LSASS) from password spraying/brute force."""
+    text = (combined_cmd_desc or "").lower()
+    mitres = [str(m).strip().upper() for m in (mitre_ids or ()) if m]
+    has_brute = any(
+        k in text
+        for k in (
+            "failed logins",
+            "logon failure",
+            "password spray",
+            "brute force",
+            "bruteforce",
+            "failed password",
+            "invalid user",
+            "authentication failure",
+            "authentication error",
+            "possible break-in attempt",
+            "4625",
+            "unusual external ip",
+        )
+    ) or any(m.startswith("T1110") for m in mitres)
+    has_dump = any(
+        k in text
+        for k in (
+            "reg save",
+            "hklm\\sam",
+            "hklm\\system",
+            "hklm\\security",
+            "sam hive",
+            "sam dump",
+            "mimikatz",
+            "sekurlsa",
+            "comsvcs.dll",
+            "minidump",
+            "ntdsutil",
+            "ntds.dit",
+            "dumpert",
+        )
+    ) or any(m.startswith("T1003") for m in mitres)
+    if has_dump and not has_brute:
+        return "OS Credential Dumping (SAM/LSASS)", ["Credential Access"]
+    return "Password Spraying & Credential Theft", ["Credential Access", "Initial Access"]
+
+
+def resolve_malware_subtype(
+    combined_cmd_desc: str,
+    all_groups: Iterable[str] = (),
+    mitre_ids: Iterable[str] = (),
+    *,
+    has_encoded_payload: bool = False,
+) -> str:
+    """Classify malware alerts into fine-grained behavior subtypes while keeping C2 label intact."""
+    text = (combined_cmd_desc or "").lower()
+    groups = {str(g).strip().lower() for g in (all_groups or ()) if g}
+    mitres = [str(m).strip().upper() for m in (mitre_ids or ()) if m]
+
+    if any(
+        k in text
+        for k in ("ransomware", "ransom", ".locked", "vssadmin delete", "wbadmin delete", "bcdedit", "cipher /w")
+    ) or any(m.startswith(("T1486", "T1490")) for m in mitres):
+        return "Ransomware & Destructive File Encryption"
+
+    if (
+        has_encoded_payload
+        or any(
+            k in text
+            for k in (
+                "-enc",
+                "encodedcommand",
+                "downloadstring",
+                "webclient",
+                "reverse shell",
+                "beacon",
+                "meterpreter",
+                "invoke-webrequest",
+                "httplistener",
+                "payload.exe",
+                "payload.ps1",
+                "certutil",
+                "bitsadmin",
+                "office macro",
+                "spearphishing attachment",
+                ".docm",
+                ".xlsm",
+                ".pptm",
+                "winword",
+                "excel.exe",
+                "powerpnt",
+            )
+        )
+        or bool(re.search(r"(?<![a-z0-9])(?:c2|iex)(?![a-z0-9])", text))
+        or any(m.startswith(("T1071", "T1027")) for m in mitres)
+        or "c2" in groups
+    ):
+        return "Endpoint Malware & C2 Reverse Shell"
+
+    if (
+        any(k in text for k in ("file created", "filecreate", "dropped", "executable file", "sdiagnhost"))
+        or "sysmon_file_create" in groups
+        or ("drop" in text and (".exe" in text or ".dll" in text))
+    ):
+        return "Suspicious Binary Drop & Staging"
+
+    if any(k in text for k in ("powershell", "pwsh", "wscript", "cscript", "mshta", "regsvr32")) or any(
+        m.startswith("T1059") for m in mitres
+    ):
+        return "Suspicious PowerShell Script Execution"
+
+    if "schtasks" in text or any(m.startswith("T1053") for m in mitres):
+        return "Persistence & Scheduled Task Abuse"
+
+    if any(k in text for k in ("trojan", "emotet", "malware")) or "malware" in groups:
+        return "Suspicious Host Malware Anomaly"
+
+    return "Endpoint Malware & C2 Reverse Shell"
+
+
 __all__ = [
     "safe_int",
     "extract_event_mitre_ids",
     "extract_decoded_command",
     "extract_decoded_command_maps",
     "infer_tactics_from_mitre",
+    "resolve_credential_subtype",
+    "resolve_malware_subtype",
 ]

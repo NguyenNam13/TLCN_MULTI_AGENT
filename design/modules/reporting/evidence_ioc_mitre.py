@@ -2,7 +2,47 @@
 
 from __future__ import annotations
 
-from typing import Dict, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, Optional, Sequence, Tuple, Union
+
+
+def format_trigger_snapshot_md(snapshot: Optional[Dict[str, Any]]) -> str:
+    """Format high-signal trigger evidence bullets (rule, process/command, file, external IP)."""
+    if not isinstance(snapshot, dict) or not snapshot:
+        return ""
+    lines: list[str] = []
+    rule_id = str(snapshot.get("rule_id") or "").strip()
+    rule_desc = str(snapshot.get("rule_description") or "").strip()
+    if rule_id or rule_desc:
+        rule_txt = f"Rule `{rule_id}`" if rule_id else "Wazuh Alert"
+        if rule_desc:
+            rule_txt = f"{rule_txt} — {rule_desc}"
+        lines.append(f"- **Cảnh báo kích hoạt:** {rule_txt}")
+
+    proc = str(snapshot.get("process") or "").strip()
+    parent = str(snapshot.get("parent_process") or "").strip()
+    cmd = str(snapshot.get("command_line") or "").strip()
+    if proc or cmd:
+        proc_part = f"`{proc}`" if proc else "`N/A`"
+        if parent:
+            proc_part = f"`{parent}` -> {proc_part}"
+        cmd_part = f" | Lệnh: `{cmd}`" if cmd else ""
+        lines.append(f"- **Tiến trình & Dòng lệnh:** {proc_part}{cmd_part}")
+
+    decoded = str(snapshot.get("decoded_command") or "").strip()
+    if decoded:
+        lines.append(f"- **Lệnh giải mã (Deobfuscated):** `{decoded}`")
+
+    target_file = str(snapshot.get("target_file") or "").strip()
+    if target_file:
+        lines.append(f"- **Tệp tin mục tiêu:** `{target_file}`")
+
+    ext_ips = [str(ip).strip() for ip in (snapshot.get("external_ips") or []) if str(ip).strip()]
+    if ext_ips:
+        lines.append(f"- **IP ngoại lai liên quan:** {', '.join(f'`{ip}`' for ip in ext_ips[:4])}")
+
+    if not lines:
+        return ""
+    return "**Dấu hiệu kích hoạt chính (Trigger Evidence):**\n" + "\n".join(lines)
 
 
 def render_executive_summary_text(
@@ -40,9 +80,10 @@ def render_executive_summary_bullets(
     users_str: str,
     status_display: str,
     action_status_text: str,
+    trigger_snapshot_md: str = "",
 ) -> str:
-    """Render the structured C-level bullet executive summary block."""
-    return (
+    """Render the structured C-level bullet executive summary block, leading with trigger evidence."""
+    bullets = (
         f"Báo cáo phát hiện & phân tích sự cố do {organization_name} tổng hợp (hệ thống hỗ trợ phát hiện và khuyến nghị, không tự động xử lý).\n"
         f"- Mã định danh sự cố: {incident_id}\n"
         f"- Mức độ nghiêm trọng: {severity}\n"
@@ -54,6 +95,10 @@ def render_executive_summary_bullets(
         f"- Trạng thái phân tích & báo cáo: {status_display}\n"
         f"- Tình trạng khuyến nghị ứng phó: {action_status_text}"
     )
+    cleaned_trigger = (trigger_snapshot_md or "").strip()
+    if cleaned_trigger:
+        return f"{cleaned_trigger}\n\n{bullets}"
+    return bullets
 
 
 def render_detailed_findings_sections(sections_data: Dict[str, str]) -> str:

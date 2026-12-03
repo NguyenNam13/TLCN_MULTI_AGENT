@@ -4,6 +4,7 @@ src/logic/reporting_flow.py
 Tier 1 Reporting Agent flow preserving `ReportingAgent` API over `src.modules.reporting`.
 """
 
+import re
 from datetime import datetime, timezone
 import time
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -44,6 +45,7 @@ from src.modules.reporting import (
     docx_exporter,
     extract_mitre_mapping,
     extract_scope,
+    extract_trigger_snapshot,
     generate_llm_executive_summary,
     is_action_rolled_back,
     is_benign_context,
@@ -518,9 +520,11 @@ class ReportingAgent:
         if synthesis is not None and getattr(synthesis, "evidence_citations", None):
             detailed_findings = append_evidence_citations(detailed_findings, synthesis.evidence_citations)
 
+        trigger_snap = extract_trigger_snapshot(state)
+        title_suffix = f" ({trigger_snap['title_suffix']})" if trigger_snap.get("title_suffix") else ""
         report = IncidentReport(
             report_id=f"REP-{state.incident_id}",
-            incident_title=f"[{severity}] Báo cáo Điều tra Sự cố An ninh - {state.incident_id}: {attack_type}",
+            incident_title=f"[{severity}] Báo cáo Điều tra Sự cố An ninh - {state.incident_id}: {attack_type}{title_suffix}",
             executive_summary=exec_summary,
             detailed_findings=detailed_findings,
             mitre_attack_matrix_mapping=extract_mitre_mapping(state),
@@ -547,6 +551,16 @@ class ReportingAgent:
         if synthesis is not None and is_incident:
             if getattr(synthesis, "five_whys", None):
                 deep_rca.five_whys = list(synthesis.five_whys)
+                clean_whys = [
+                    re.sub(r"^Why\s*\d+\s*(?:\([^)]*\))?\s*:\s*", "", str(w or ""), flags=re.IGNORECASE).strip()
+                    for w in deep_rca.five_whys
+                    if str(w or "").strip()
+                ]
+                if clean_whys:
+                    if len(clean_whys[0]) >= 20:
+                        deep_rca.proximate_cause = clean_whys[0]
+                    if len(clean_whys) >= 2 and len(clean_whys[-1]) >= 20:
+                        deep_rca.root_cause = clean_whys[-1]
             if getattr(synthesis, "ishikawa_factors", None):
                 normalized_ishikawa: List[Dict[str, str]] = []
                 for item in synthesis.ishikawa_factors:

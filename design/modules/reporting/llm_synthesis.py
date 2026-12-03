@@ -63,9 +63,9 @@ def render_llm_reporting_prompt_sections(
         [
             "",
             "### YÊU CẦU BIÊN SOẠN CHO CISO/CIO:",
-            "1. Executive Summary (`executive_advisory`): Tóm lược sự cố súc tích, tác động vận hành/kinh doanh (Business Impact), tình trạng khoanh vùng và kiểm soát hiện tại.",
-            "2. Strategic Lessons Learned (`strategic_lessons_learned`): Đề xuất 3-4 bài học chiến lược theo mô hình Con người (People) - Quy trình (Process) - Công nghệ (Technology) nhằm nâng cao năng lực quản trị rủi ro an ninh mạng lâu dài.",
-            "3. Deep RCA & CAPA (`five_whys`, `ishikawa_factors`, `capa_recommendations`): Bám sát bằng chứng thực tế; để trống `five_whys`/`ishikawa_factors` nếu là Benign/False Positive.",
+            "1. Executive Summary (`executive_advisory`): Câu đầu tiên PHẢI nêu thẳng hành vi/bằng chứng kích hoạt đặc thù của sự cố này (Wazuh Rule, tiến trình, tệp tin hoặc IP cụ thể), tránh mở đầu chung chung; sau đó tóm lược tác động vận hành/kinh doanh và tình trạng kiểm soát hiện tại (tối đa 3-4 câu súc tích).",
+            "2. Strategic Lessons Learned (`strategic_lessons_learned`): Đề xuất tối đa 3 bài học chiến lược ngắn gọn gắn với điểm yếu kỹ thuật vừa phát hiện theo mô hình Con người (People) - Quy trình (Process) - Công nghệ (Technology).",
+            "3. Deep RCA & CAPA (`five_whys`, `ishikawa_factors`, `capa_recommendations`): Mỗi hạng mục viết súc tích, gắn trực tiếp thực thể quan sát được (tối đa 4 bước `five_whys`, 3 nhánh `ishikawa_factors`, 3-4 mục `capa_recommendations`); để trống `five_whys`/`ishikawa_factors` nếu là Benign/False Positive.",
         ]
     )
     return "\n".join(sections)
@@ -76,11 +76,13 @@ def render_synthesis_advisory_md(
     advisory_body: str = "",
     heading: str = DEFAULT_ADVISORY_HEADING,
 ) -> str:
-    """Append an LLM executive advisory block onto a deterministic executive summary."""
+    """Place LLM executive advisory FIRST (inverted pyramid), followed by trigger/base summary."""
     cleaned = (advisory_body or "").strip()
     if not cleaned:
         return base_summary
-    base = (base_summary or "").rstrip()
+    base = (base_summary or "").strip()
     if heading in base:
         return base
-    return f"{base}\n\n{heading}\n{cleaned}"
+    if not base:
+        return f"{heading}\n{cleaned}"
+    return f"{heading}\n{cleaned}\n\n### 📌 Hồ sơ & Dấu hiệu Kích hoạt:\n{base}"

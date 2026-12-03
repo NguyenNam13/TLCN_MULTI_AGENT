@@ -16,6 +16,7 @@ from src.lib.schemas import (
     OperationalMetrics,
 )
 from src.lib.state import IncidentState
+from src.modules.reporting.evidence_ioc_mitre import extract_trigger_snapshot
 from src.modules.reporting.metrics_impact import (
     build_operational_metrics,
     collect_evidence_text,
@@ -55,6 +56,15 @@ def build_impact_assessment(
 
     mitre_codes = {m.upper() for m in (report.mitre_attack_matrix_mapping or [])}
     text = collect_evidence_text(report, state)
+    snap = extract_trigger_snapshot(state, report)
+    entity_hint_parts = []
+    if snap.get("rule_id"):
+        entity_hint_parts.append(f"Rule `{snap['rule_id']}`")
+    if snap.get("process"):
+        entity_hint_parts.append(f"tiến trình `{snap['process']}`")
+    if snap.get("target_file"):
+        entity_hint_parts.append(f"tệp `{snap['target_file']}`")
+    entity_hint = f" ({', '.join(entity_hint_parts)})" if entity_hint_parts else ""
     attack_cat = str(report.attack_category or "").upper()
     if not attack_cat and triage is not None and getattr(triage, "attack_category", None):
         cat_obj = triage.attack_category
@@ -68,7 +78,9 @@ def build_impact_assessment(
             assessment="Không phát hiện rò rỉ hay truy cập trái phép dữ liệu (sự kiện lành tính / dương tính giả).",
         )
     else:
-        has_cred_dump = any(k in text for k in ("lsass", "mimikatz", "sam dump")) or any(
+        has_cred_dump = any(
+            k in text for k in ("lsass", "mimikatz", "sam dump", "reg save", "hklm\\sam", "hklm\\system", "ntds.dit")
+        ) or any(
             m.startswith("T1003") for m in mitre_codes
         )
         has_exfil = has_pii_or_exfil_indicator(report, state)
@@ -79,10 +91,10 @@ def build_impact_assessment(
         )
         has_mal_c2 = bool(malicious_iocs) or any(m.startswith("T1071") for m in mitre_codes)
 
-        if has_exfil or (has_cred_dump and has_mal_c2):
+        if has_exfil or (has_cred_dump and has_mal_c2) or has_cred_dump:
             evidence_bits = []
             if has_cred_dump:
-                evidence_bits.append("trích xuất thông tin xác thực")
+                evidence_bits.append(f"trích xuất thông tin xác thực{entity_hint}")
             if malicious_iocs:
                 evidence_bits.append(f"IoC độc hại `{malicious_iocs[0].value}`")
             if has_exfil:
@@ -94,25 +106,25 @@ def build_impact_assessment(
         elif has_cred_attack:
             conf_dim = CIADimension(
                 level="Trung bình (Medium)",
-                assessment="Ghi nhận nỗ lực xâm phạm thông tin xác thực/tài khoản; cần kiểm tra nhật ký đăng nhập thành công bất thường.",
+                assessment=f"Ghi nhận nỗ lực xâm phạm thông tin xác thực/tài khoản{entity_hint}; cần kiểm tra nhật ký đăng nhập thành công bất thường.",
             )
         elif has_mal_c2:
             ioc_sample = f"`{malicious_iocs[0].value}`" if malicious_iocs else "đích mạng đáng ngờ"
             conf_dim = CIADimension(
                 level="Cao (High)" if severity_label == "CRITICAL" else "Trung bình (Medium)",
-                assessment=f"Phát hiện liên lạc tới hạ tầng mạng đáng ngờ ({ioc_sample}); chưa ghi nhận bằng chứng rò rỉ dữ liệu cá nhân trực tiếp.",
+                assessment=f"Phát hiện liên lạc tới hạ tầng mạng đáng ngờ ({ioc_sample}){entity_hint}; chưa ghi nhận bằng chứng rò rỉ dữ liệu cá nhân trực tiếp.",
             )
         elif attack_cat == AttackCategory.RECONNAISSANCE.value or any(
             m.startswith("T1046") or m.startswith("T1595") for m in mitre_codes
         ):
             conf_dim = CIADimension(
                 level="Thấp (Low)",
-                assessment="Chỉ ghi nhận hoạt động rà quét/thăm dò mạng; chưa có dấu hiệu đọc hoặc đánh cắp dữ liệu.",
+                assessment=f"Chỉ ghi nhận hoạt động rà quét/thăm dò mạng{entity_hint}; chưa có dấu hiệu đọc hoặc đánh cắp dữ liệu.",
             )
         else:
             conf_dim = CIADimension(
                 level="Thấp (Low)",
-                assessment="Chưa ghi nhận bằng chứng lộ lọt thông tin mật hoặc trích xuất dữ liệu trong phạm vi log hiện tại.",
+                assessment=f"Chưa ghi nhận bằng chứng lộ lọt thông tin mật từ sự kiện{entity_hint} trong phạm vi log hiện tại.",
             )
 
     # 2. Integrity
@@ -142,7 +154,7 @@ def build_impact_assessment(
             if has_persistence:
                 observed.append("cơ chế duy trì truy cập (persistence)")
             if has_exec_or_drop:
-                observed.append("thực thi tiến trình/tệp tin đáng ngờ trên endpoint")
+                observed.append(f"thực thi tiến trình/tệp tin đáng ngờ{entity_hint}")
             int_dim = CIADimension(
                 level="Trung bình (Medium)",
                 assessment=f"Ghi nhận tác động lên tính toàn vẹn qua bằng chứng: {', '.join(observed)}.",
@@ -261,10 +273,10 @@ def apply_cia_rationale(
         if dim is None:
             continue
         base_text = (dim.assessment or "").strip()
-        if not base_text:
+        if not base_text or len(rationale) >= 25:
             dim.assessment = rationale
         elif rationale.lower() not in base_text.lower():
-            dim.assessment = f"{base_text} (Phân tích LLM: {rationale})"
+            dim.assessment = f"{base_text} ({rationale})"
 
     return impact
 

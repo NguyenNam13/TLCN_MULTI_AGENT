@@ -490,7 +490,11 @@ def has_macro_evidence(
     report: Optional[IncidentReport] = None,
 ) -> bool:
     """Kiểm tra có bằng chứng Office Macro / Spearphishing tài liệu thực sự hay không."""
-    return has_positive_match(collect_evidence_text(report, state), MACRO_RE)
+    evidence_text = collect_evidence_text(report, state).replace(
+        "spearphishing / untrusted execution",
+        "untrusted execution",
+    )
+    return has_positive_match(evidence_text, MACRO_RE)
 
 
 def has_pii_or_exfil_indicator(
