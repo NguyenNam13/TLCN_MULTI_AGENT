@@ -46,6 +46,10 @@ chroma_db/
 .chroma/
 data/chromadb/*.npz
 data/chromadb/embedding_cache_*.json
+data/chromadb/chroma.sqlite3
+
+# Temporary debug scratch files (must not be committed)
+_pyc_*.txt
 
 # Evaluation traces & bulky raw result dumps
 data/eval/traces/
