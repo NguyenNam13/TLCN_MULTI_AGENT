@@ -6,6 +6,7 @@ with signal-safe supervision and graceful termination.
 """
 
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -72,18 +73,49 @@ def run_streamlit_dashboard(
     return subprocess.Popen(cmd, cwd=work_dir)
 
 
+def _kill_process_tree(proc: subprocess.Popen) -> None:
+    """Terminate `proc` together with all its descendants.
+
+    On Windows `Popen.terminate()` only kills the direct child process and
+    leaves grandchildren (the real Uvicorn/Streamlit servers) alive while they
+    keep holding their ports. `taskkill /T` kills the whole tree instead.
+    """
+    if proc.poll() is not None:
+        return
+    if sys.platform == "win32":
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            return
+        except Exception:
+            pass
+    try:
+        proc.terminate()
+    except Exception:
+        pass
+    try:
+        proc.wait(timeout=3.0)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
 def terminate_processes(processes: Sequence[subprocess.Popen], timeout: float = 3.0) -> None:
-    """Terminate running child processes cleanly, escalating to kill on timeout."""
+    """Terminate running child processes (and their descendants) cleanly."""
+    for proc in processes:
+        _kill_process_tree(proc)
+    deadline = time.time() + timeout
     for proc in processes:
         try:
-            if proc.poll() is None:
-                proc.terminate()
-                proc.wait(timeout=timeout)
+            proc.wait(timeout=max(0.0, deadline - time.time()))
         except Exception:
-            try:
-                proc.kill()
-            except Exception:
-                pass
+            pass
 
 
 def monitor_processes(
@@ -131,6 +163,16 @@ def _restore_signal_handlers(previous: Dict[int, Any]) -> None:
             continue
 
 
+def _port_in_use(port: int, host: str = "127.0.0.1") -> bool:
+    """Return True when something is already listening on `port`."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.5)
+            return sock.connect_ex((host, port)) == 0
+    except OSError:
+        return False
+
+
 def launch_live_services(
     *,
     host: str = "0.0.0.0",
@@ -146,6 +188,21 @@ def launch_live_services(
     ova_ip = get_wazuh_ova_ip()
     host_ip = get_wazuh_host_ip()
     llm_mode = get_llm_provider_mode()
+
+    # Fail fast with a clear message when a required port is already taken,
+    # instead of spawning a child that dies instantly and shuts the system down.
+    if not ui_only and _port_in_use(resolved_port_api):
+        print(
+            f"[!] Cổng {resolved_port_api} (Webhook Receiver) đang bị chiếm dụng. "
+            "Hãy tắt tiến trình cũ (taskkill /F /PID <pid>) hoặc đổi WEBHOOK_PORT trong .env."
+        )
+        return 1
+    if not webhook_only and _port_in_use(port_ui):
+        print(
+            f"[!] Cổng {port_ui} (Streamlit Dashboard) đang bị chiếm dụng. "
+            "Hãy tắt tiến trình cũ (taskkill /F /PID <pid>) hoặc đổi cổng UI (--port-ui)."
+        )
+        return 1
 
     print(
         format_startup_banner(
