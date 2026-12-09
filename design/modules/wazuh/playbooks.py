@@ -100,6 +100,10 @@ PLAYBOOK_TEMPLATES: Dict[str, Dict[str, str]] = {
         "revoke": "[Ransomware Emergency Playbook] Thu hồi tức thời phiên tài khoản '{target}' nghi bị lợi dụng phát tán ransomware.",
         "patch": "[Ransomware Emergency Playbook] Kiểm tra tính toàn vẹn bản sao lưu ngoại tuyến trước khi khôi phục '{target}'.",
     },
+    "brute_force": {
+        "block": "[Advisory — Brute-Force] Đề xuất chặn hai chiều IP nguồn tấn công '{target}' trên Router biên / Firewall (không thực thi tự động).",
+        "harden": "[Advisory — Brute-Force] Kiểm tra Event 4624 xem có phiên đăng nhập thành công bất thường, rà soát Account Lockout Policy và giới hạn truy cập cổng dịch vụ quản trị trên '{target}'.",
+    },
 }
 
 

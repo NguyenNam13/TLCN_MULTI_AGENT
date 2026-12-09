@@ -7,10 +7,10 @@ from typing import Dict, List, Optional, Union
 from design.tokens import colors, spacing, status_labels, typography
 
 HITL_RBAC_GUIDE_MD = """
-> **Quy trình HITL & Phân quyền RBAC (NIST SP 800-61 Rev.2):**
-> Chuyên viên phân tích SOC có quyền kiểm soát toàn diện: Duyệt các biện pháp khẩn cấp,
-> từ chối hành động gây gián đoạn dịch vụ, hoặc tùy biến địa chỉ IP/PID trước khi kích hoạt phản ứng tự động.
-> Các hành động rủi ro cao (Cô lập máy / Diệt tiến trình) bắt buộc vai trò **SOC Manager (Incident Commander)** phê duyệt.
+> **Quy trình HITL & Phân quyền RBAC (NIST SP 800-61 Rev.2 — Advisory-Only):**
+> Chuyên viên phân tích SOC có quyền kiểm soát toàn diện: Thẩm định các khuyến nghị khẩn cấp,
+> từ chối đề xuất gây gián đoạn dịch vụ, hoặc tùy biến địa chỉ IP/PID trước khi bàn giao gói kịch bản tham khảo cho đội SOC/SOAR triển khai thủ công.
+> Các đề xuất tác động cao (Cô lập máy / Diệt tiến trình) bắt buộc vai trò **SOC Manager (Incident Commander)** thẩm định.
 """.strip()
 
 ROLLBACK_ALL_REASON_OPTIONS: List[str] = [

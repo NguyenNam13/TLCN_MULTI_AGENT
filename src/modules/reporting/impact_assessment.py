@@ -89,7 +89,7 @@ def build_impact_assessment(
             or any(m.startswith("T1110") or m.startswith("T1078") for m in mitre_codes)
             or any(k in text for k in ("brute", "ssh", "failed password", "password spray"))
         )
-        has_mal_c2 = bool(malicious_iocs) or any(m.startswith("T1071") for m in mitre_codes)
+        has_mal_c2 = bool(malicious_iocs) or any(m.startswith("T1071") or m.startswith("T1105") for m in mitre_codes)
 
         if has_exfil or (has_cred_dump and has_mal_c2) or has_cred_dump:
             evidence_bits = []
@@ -201,6 +201,11 @@ def build_impact_assessment(
                 level="Thấp (Low)",
                 assessment=f"Đã thực thi {len(executed_actions)} hành động ngăn chặn mục tiêu ({act_types}); các dịch vụ hệ thống cốt lõi không bị cô lập.",
             )
+        elif any(m.startswith(("T1486", "T1490")) for m in mitre_codes) or "ransomware" in str(report.attack_type or "").lower():
+            avail_dim = CIADimension(
+                level="Cao (High)",
+                assessment=f"Phát hiện dấu hiệu mã hóa tệp hàng loạt hoặc tác động Volume Shadow Copy (VSS){entity_hint}, đe dọa trực tiếp tính sẵn sàng dữ liệu.",
+            )
         else:
             avail_dim = CIADimension(
                 level="Không (None)",
@@ -216,6 +221,14 @@ def build_impact_assessment(
         operational_sla_note = (
             f"MTTA: {op_metrics.mtta_display} | MTTC: {op_metrics.mttc_display} | "
             f"MTTR: {op_metrics.mttr_display} ({op_metrics.sla_status})."
+        )
+    elif op_metrics.triage_latency_seconds is not None or op_metrics.advisory_latency_seconds is not None or op_metrics.report_latency_seconds is not None:
+        t_tri = op_metrics.triage_latency_display or op_metrics.mtta_display or "N/A"
+        t_adv = op_metrics.advisory_latency_display or "N/A"
+        t_rep = op_metrics.report_latency_display or "N/A"
+        operational_sla_note = (
+            f"Chế độ Detection & Advisory-Only: T_triage={t_tri} | T_advisory={t_adv} | "
+            f"T_report={t_rep} (MTTC/MTTR doanh nghiệp: N/A — chờ đội SOC thao tác thủ công)."
         )
     else:
         operational_sla_note = (
@@ -272,6 +285,12 @@ def apply_cia_rationale(
         dim = getattr(impact, dim_name, None)
         if dim is None:
             continue
+        lvl_low = (dim.level or "").lower()
+        pref_m = re.match(r"^(không|thấp|trung bình|cao)\s*:\s*", rationale, re.IGNORECASE)
+        if pref_m:
+            pref_word = pref_m.group(1).lower()
+            if pref_word not in lvl_low:
+                rationale = rationale[pref_m.end():].strip()
         base_text = (dim.assessment or "").strip()
         if not base_text or len(rationale) >= 25:
             dim.assessment = rationale

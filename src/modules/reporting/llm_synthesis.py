@@ -273,7 +273,8 @@ def validate_llm_grounding(
 
     has_lsass_evidence = (
         "lsass" in state_evidence_text
-        or any(m == "T1003" or m.startswith("T1003.") for m in allowed_mitre_ids)
+        or "T1003" in allowed_mitre_ids
+        or "T1003.001" in allowed_mitre_ids
     )
     if not has_lsass_evidence and LSASS_RE.search(synthesis_text):
         violations.append("hallucinated_lsass:lsass")

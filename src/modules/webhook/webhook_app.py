@@ -9,6 +9,7 @@ import importlib
 import inspect
 import json
 import logging
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
@@ -25,6 +26,8 @@ from src.lib.config import (
     get_soc_alert_email,
     get_wazuh_allowed_ips,
     get_wazuh_burst_coalesce_seconds,
+    get_wazuh_correlation_debounce_seconds,
+    get_wazuh_correlation_window_seconds,
     get_wazuh_dedup_window_seconds,
     get_wazuh_min_level,
     get_wazuh_ova_ip,
@@ -40,6 +43,7 @@ from src.lib.incident_store import IncidentStore
 from src.lib.schemas import IncidentStatus, RawLogInput
 from src.lib.state import IncidentState
 from src.modules.pipeline.langgraph_runner import HAS_LANGGRAPH
+from src.modules.webhook.alert_correlator import AlertCorrelator
 from src.modules.webhook.webhook_auth import (
     DEFAULT_SECRET,
     check_rule_level_gate,
@@ -134,6 +138,8 @@ class WebhookService:
         use_langgraph_engine: bool = True,
         alert_handler: Optional[Callable[..., Any]] = None,
         pipeline_factory: Optional[Callable[..., Any]] = None,
+        correlation_window_seconds: Optional[int] = None,
+        correlation_debounce_seconds: Optional[float] = None,
     ):
         load_project_env()
         self.incident_store = incident_store or IncidentStore()
@@ -191,6 +197,17 @@ class WebhookService:
         self.max_body_size = max_body_size if max_body_size is not None else get_max_body_size()
         self.dedup_window_seconds = get_wazuh_dedup_window_seconds(30)
         self.burst_coalesce_seconds = get_wazuh_burst_coalesce_seconds(0)
+        self.correlation_window_seconds = (
+            max(0, int(correlation_window_seconds))
+            if correlation_window_seconds is not None
+            else get_wazuh_correlation_window_seconds(0)
+        )
+        self.correlation_debounce_seconds = (
+            max(0.0, float(correlation_debounce_seconds))
+            if correlation_debounce_seconds is not None
+            else get_wazuh_correlation_debounce_seconds(0.0)
+        )
+        self.correlator = AlertCorrelator(window_seconds=self.correlation_window_seconds)
 
     @staticmethod
     def compute_hmac_sha256(secret: str, payload: Union[bytes, str]) -> str:
@@ -310,74 +327,124 @@ class WebhookService:
         if is_inc and "web_alert" not in state.workflow_telemetry:
             state.workflow_telemetry["web_alert"] = build_web_alert_payload(state, trace)
 
-    def process_alert_background(self, alert_dict: Dict[str, Any], incident_id: str) -> None:
+    def _build_initial_state(self, alert_dict: Dict[str, Any], incident_id: str) -> IncidentState:
+        if self.ingestion_agent is not None and hasattr(self.ingestion_agent, "process"):
+            return self.ingestion_agent.process(alert_dict, incident_id=incident_id)
+        return IncidentState(
+            incident_id=incident_id,
+            raw_logs=[
+                RawLogInput(
+                    log_source="Wazuh",
+                    raw_payload=json.dumps(alert_dict, ensure_ascii=False),
+                )
+            ],
+        )
+
+    def _merge_alert_into_state(self, state: IncidentState, alert_dict: Dict[str, Any]) -> None:
+        raw_payload = json.dumps(alert_dict, ensure_ascii=False)
+        existing_payloads = {r.raw_payload for r in (state.raw_logs or [])}
+        if raw_payload not in existing_payloads:
+            state.raw_logs.append(RawLogInput(log_source="Wazuh", raw_payload=raw_payload))
+        if self.ingestion_agent is not None:
+            if hasattr(self.ingestion_agent, "parse_wazuh_alert"):
+                self.ingestion_agent.parse_wazuh_alert(alert_dict, state=state)
+            if hasattr(self.ingestion_agent, "process_state"):
+                self.ingestion_agent.process_state(state)
+
+    def process_alert_background(
+        self,
+        alert_dict: Dict[str, Any],
+        incident_id: str,
+        is_new: bool = True,
+    ) -> None:
         """Process accepted Wazuh alert asynchronously in Starlette BackgroundTasks."""
+        inc_lock = self.correlator.get_incident_lock(incident_id)
         try:
-            logger.info(f"[{incident_id}] ⚡ Bắt đầu tiến trình điều tra sự cố từ Wazuh OVA...")
-            if callable(self.alert_handler):
-                _invoke_alert_handler(self.alert_handler, self, alert_dict, incident_id)
-                return
+            with inc_lock:
+                if callable(self.alert_handler):
+                    logger.info(f"[{incident_id}] ⚡ Bắt đầu tiến trình điều tra sự cố từ Wazuh OVA...")
+                    _invoke_alert_handler(self.alert_handler, self, alert_dict, incident_id)
+                    return
 
-            if self.ingestion_agent is not None and hasattr(self.ingestion_agent, "process"):
-                initial_state = self.ingestion_agent.process(alert_dict, incident_id=incident_id)
-            else:
-                initial_state = IncidentState(
-                    incident_id=incident_id,
-                    raw_logs=[
-                        RawLogInput(
-                            log_source="Wazuh",
-                            raw_payload=json.dumps(alert_dict, ensure_ascii=False),
-                        )
-                    ],
+                existing_state = (
+                    self.incident_store.get_incident(incident_id) if not is_new else None
                 )
-            filtered_store = self._get_filtered_log_store()
-            self._persist_meaningful_and_trace(
-                filtered_store,
-                initial_state,
-                incident_id,
-                build_trace=False,
-            )
-            self.incident_store.save_incident(initial_state)
+                if existing_state is not None:
+                    logger.info(
+                        f"[{incident_id}] 🔗 Gộp cảnh báo liên quan vào sự cố hiện có..."
+                    )
+                    self._merge_alert_into_state(existing_state, alert_dict)
+                    initial_state = existing_state
+                else:
+                    logger.info(f"[{incident_id}] ⚡ Bắt đầu tiến trình điều tra sự cố từ Wazuh OVA...")
+                    initial_state = self._build_initial_state(alert_dict, incident_id)
 
-            if self.orchestrator is None:
-                return
-
-            load_project_env(override=True)
-            rep_agent = getattr(self.orchestrator, "reporting_agent", None)
-            if rep_agent is not None:
-                rep_agent.auto_send_email = is_auto_email_enabled(default=self.auto_email_report)
-                rep_agent.soc_recipient_email = get_soc_alert_email()
-                rep_agent.auto_discord_report = is_auto_discord_enabled(default=self.auto_discord_report)
-                rep_agent.discord_webhook_url = get_discord_webhook_url("")
-
-            if hasattr(self.orchestrator, "execute_until_interrupt"):
-                _, final_state = self.orchestrator.execute_until_interrupt(initial_state)
-            else:
-                final_state = self.orchestrator.invoke(initial_state)
-
-            self._persist_meaningful_and_trace(
-                filtered_store,
-                final_state,
-                incident_id,
-                build_trace=True,
-            )
-            self.incident_store.save_incident(final_state)
-            if final_state.status == IncidentStatus.AWAITING_APPROVAL:
-                logger.info(
-                    f"[{incident_id}] ⏸️ Sự cố chuyển sang trạng thái AWAITING_APPROVAL "
-                    f"(tạm dừng tại điểm ngắt HITL chờ chuyên viên duyệt). "
-                    f"Loại tấn công: {final_state.attack_type or 'N/A'}"
+                filtered_store = self._get_filtered_log_store()
+                self._persist_meaningful_and_trace(
+                    filtered_store,
+                    initial_state,
+                    incident_id,
+                    build_trace=False,
                 )
-            else:
-                status_val = (
-                    final_state.status.value
-                    if hasattr(final_state.status, "value")
-                    else final_state.status
+                self.incident_store.save_incident(initial_state)
+                already_started = self.correlator.has_orchestration_started(incident_id)
+
+            debounce_sec = float(getattr(self, "correlation_debounce_seconds", 0.0) or 0.0)
+            if is_new and debounce_sec > 0.0 and not already_started:
+                time.sleep(debounce_sec)
+
+            with inc_lock:
+                if not is_new and not self.correlator.has_orchestration_started(incident_id):
+                    return
+
+                latest_state = self.incident_store.get_incident(incident_id) or initial_state
+                if not is_new and latest_state.status in {
+                    IncidentStatus.CONTAINED,
+                    IncidentStatus.RESOLVED,
+                    IncidentStatus.AWAITING_APPROVAL,
+                }:
+                    latest_state.status = IncidentStatus.NEW
+
+                if self.orchestrator is None:
+                    return
+
+                self.correlator.mark_orchestration_started(incident_id)
+                load_project_env(override=True)
+                rep_agent = getattr(self.orchestrator, "reporting_agent", None)
+                if rep_agent is not None:
+                    rep_agent.auto_send_email = is_auto_email_enabled(default=self.auto_email_report)
+                    rep_agent.soc_recipient_email = get_soc_alert_email()
+                    rep_agent.auto_discord_report = is_auto_discord_enabled(default=self.auto_discord_report)
+                    rep_agent.discord_webhook_url = get_discord_webhook_url("")
+
+                if hasattr(self.orchestrator, "execute_until_interrupt"):
+                    _, final_state = self.orchestrator.execute_until_interrupt(latest_state)
+                else:
+                    final_state = self.orchestrator.invoke(latest_state)
+
+                self._persist_meaningful_and_trace(
+                    filtered_store,
+                    final_state,
+                    incident_id,
+                    build_trace=True,
                 )
-                logger.info(
-                    f"[{incident_id}] ✅ Hoàn tất điều tra sự cố. Trạng thái: {status_val}, "
-                    f"Loại tấn công: {final_state.attack_type or 'N/A'}"
-                )
+                self.incident_store.save_incident(final_state)
+                if final_state.status == IncidentStatus.AWAITING_APPROVAL:
+                    logger.info(
+                        f"[{incident_id}] ⏸️ Sự cố chuyển sang trạng thái AWAITING_APPROVAL "
+                        f"(tạm dừng tại điểm ngắt HITL chờ chuyên viên duyệt). "
+                        f"Loại tấn công: {final_state.attack_type or 'N/A'}"
+                    )
+                else:
+                    status_val = (
+                        final_state.status.value
+                        if hasattr(final_state.status, "value")
+                        else final_state.status
+                    )
+                    logger.info(
+                        f"[{incident_id}] ✅ Hoàn tất điều tra sự cố. Trạng thái: {status_val}, "
+                        f"Loại tấn công: {final_state.attack_type or 'N/A'}"
+                    )
         except Exception as exc:
             logger.error(f"[{incident_id}] ❌ Lỗi trong luồng điều tra sự cố: {exc}", exc_info=True)
 
@@ -553,6 +620,7 @@ def create_app(
             window_seconds=dedup_win,
             src_ip=meta["src_ip"],
             user=meta["dst_user"],
+            extra_context=meta.get("target_file") or meta.get("cmd_hash"),
         )
         if not is_dup and burst_win > 0:
             is_dup = svc.incident_store.is_duplicate_alert(
@@ -576,19 +644,35 @@ def create_app(
             )
 
         now = datetime.now(timezone.utc)
-        incident_id = f"INC-WAZUH-{int(now.timestamp())}-{uuid.uuid4().hex[:6].upper()}"
+        corr_win = getattr(svc, "correlation_window_seconds", 0)
+        correlator = getattr(svc, "correlator", None)
+        if correlator is not None and corr_win > 0:
+            incident_id, is_new = correlator.resolve_or_register(
+                meta,
+                incident_store=svc.incident_store,
+                window_seconds=corr_win,
+            )
+        else:
+            incident_id = f"INC-WAZUH-{int(now.timestamp())}-{uuid.uuid4().hex[:6].upper()}"
+            is_new = True
 
         background_tasks = BackgroundTasks()
-        background_tasks.add_task(svc.process_alert_background, alert_dict, incident_id)
+        background_tasks.add_task(svc.process_alert_background, alert_dict, incident_id, is_new)
 
+        action_taken = "QUEUED" if is_new else "CORRELATED_INTO_INCIDENT"
         return JSONResponse(
             {
                 "status": "accepted",
-                "message": "Wazuh alert received and scheduled for multi-agent investigation",
+                "message": (
+                    "Wazuh alert received and scheduled for multi-agent investigation"
+                    if is_new
+                    else f"Wazuh alert correlated into active incident {incident_id}"
+                ),
                 "incident_id": incident_id,
                 "rule_id": meta["rule_id"],
                 "rule_level": meta["rule_level"],
-                "action_taken": "QUEUED",
+                "action_taken": action_taken,
+                "correlated": not is_new,
                 "received_at": now.isoformat(),
             },
             status_code=202,

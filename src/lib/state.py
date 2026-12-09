@@ -351,7 +351,8 @@ class IncidentState(BaseModel):
 
             if isinstance(meta, dict) and (
                 meta.get("auto_approve") is True
-                or str(meta.get("execution_mode", "")).strip().upper() == "AUTO_SOAR"
+                or str(meta.get("execution_mode", "")).strip().upper()
+                in {"AUTO_SOAR", "ADVISORY_AUTO_HANDOFF"}
             ):
                 has_auto_transition = True
 
@@ -508,6 +509,8 @@ class IncidentState(BaseModel):
             or has_auto_transition
             or "Tự động phê duyệt" in feedback_str
             or "Automated Safety Policy" in feedback_str
+            or "Safety Guard" in feedback_str
+            or "ADVISORY_AUTO_HANDOFF" in feedback_str
         )
 
         return {

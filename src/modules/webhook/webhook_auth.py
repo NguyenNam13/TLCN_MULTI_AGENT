@@ -6,6 +6,7 @@ payload validation, and early rule-level gating with zero import-time env reads.
 """
 
 import hashlib
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -142,7 +143,7 @@ def parse_and_validate_alert_payload(
 
 
 def extract_alert_metadata(alert_dict: Dict[str, Any]) -> Dict[str, Any]:
-    """Extract rule_id, rule_level, agent_id, src_ip, and dst_user from normalized Wazuh alert."""
+    """Extract rule_id, rule_level, agent_id, network/process/file correlation keys from Wazuh alert."""
     rule_data = alert_dict.get("rule")
     if not isinstance(rule_data, dict):
         rule_data = {}
@@ -152,6 +153,18 @@ def extract_alert_metadata(alert_dict: Dict[str, Any]) -> Dict[str, Any]:
     data_obj = alert_dict.get("data")
     if not isinstance(data_obj, dict):
         data_obj = {}
+    win_obj = data_obj.get("win")
+    if not isinstance(win_obj, dict):
+        win_obj = {}
+    win_sys = win_obj.get("system")
+    if not isinstance(win_sys, dict):
+        win_sys = {}
+    win_ed = win_obj.get("eventdata")
+    if not isinstance(win_ed, dict):
+        win_ed = {}
+    syscheck_obj = alert_dict.get("syscheck")
+    if not isinstance(syscheck_obj, dict):
+        syscheck_obj = {}
 
     rule_id = str(rule_data.get("id", "0"))
     try:
@@ -160,15 +173,55 @@ def extract_alert_metadata(alert_dict: Dict[str, Any]) -> Dict[str, Any]:
         rule_level = 0
     agent_id = str(agent_data.get("id", "000"))
 
-    src_ip = data_obj.get("srcip") or alert_dict.get("srcip") or data_obj.get("src_ip")
-    dst_user = data_obj.get("dstuser") or data_obj.get("srcuser") or alert_dict.get("dstuser")
+    src_ip = (
+        data_obj.get("srcip")
+        or alert_dict.get("srcip")
+        or data_obj.get("src_ip")
+        or win_ed.get("ipAddress")
+        or win_ed.get("sourceIp")
+    )
+    dest_ip = (
+        win_ed.get("destinationIp")
+        or data_obj.get("dstip")
+        or data_obj.get("dest_ip")
+        or alert_dict.get("dstip")
+    )
+    dst_user = (
+        data_obj.get("dstuser")
+        or data_obj.get("srcuser")
+        or alert_dict.get("dstuser")
+        or win_ed.get("targetUserName")
+        or win_ed.get("user")
+    )
+    win_event_id = win_sys.get("eventID") or data_obj.get("id")
+    process_id = win_ed.get("processId") or win_sys.get("processID")
+    parent_process_id = win_ed.get("parentProcessId")
+    target_file = syscheck_obj.get("path") or win_ed.get("targetFilename")
+
+    cmd_text = (
+        win_ed.get("commandLine")
+        or win_ed.get("scriptBlockText")
+        or data_obj.get("command")
+        or ""
+    )
+    cmd_hash = (
+        hashlib.sha256(str(cmd_text).strip().encode("utf-8", errors="ignore")).hexdigest()[:12]
+        if str(cmd_text).strip()
+        else None
+    )
 
     return {
         "rule_id": rule_id,
         "rule_level": rule_level,
         "agent_id": agent_id,
-        "src_ip": src_ip,
-        "dst_user": dst_user,
+        "src_ip": str(src_ip).strip() if src_ip else None,
+        "dest_ip": str(dest_ip).strip() if dest_ip else None,
+        "dst_user": str(dst_user).strip() if dst_user else None,
+        "win_event_id": str(win_event_id).strip() if win_event_id is not None else None,
+        "process_id": str(process_id).strip() if process_id is not None else None,
+        "parent_process_id": str(parent_process_id).strip() if parent_process_id is not None else None,
+        "target_file": str(target_file).strip() if target_file else None,
+        "cmd_hash": cmd_hash,
     }
 
 

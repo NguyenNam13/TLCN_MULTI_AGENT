@@ -14,6 +14,7 @@ from design.modules.rca.attack_classifier_and_timeline import (
     format_timeline_entry,
 )
 from src.lib.event_mitre_utils import (
+    extract_decoded_command,
     extract_event_mitre_ids,
     infer_tactics_from_mitre,
     resolve_credential_subtype,
@@ -65,17 +66,34 @@ def identify_initial_access_vector(
         return "Spearphishing Attachment (Office Macro)"
 
     brute_force_terms = (
-        "failed logins", "multiple failed", "brute force",
+        "failed logins", "multiple failed", "brute force", "brute-force",
         "password spraying", "remoteinteractive", "authentication_failed",
+        "failed logon", "failed password",
     )
     has_brute_force = (
-        any(term in all_descriptions for term in brute_force_terms)
-        or ("authentication_failed" in all_groups)
-        or any(rid in {"60105", "60115", "5710", "5712"} for rid in all_rule_ids)
+        any(term in all_descriptions or term in all_cmds_lower for term in brute_force_terms)
+        or ("authentication_failed" in all_groups or "authentication_failures" in all_groups)
+        or any(rid in {"60105", "60115", "60122", "60204", "5710", "5712"} for rid in all_rule_ids)
         or any("4625" in e.event_id for e in events)
     )
     if has_brute_force:
-        return "External Remote Services (RDP/SSH Brute-Force)"
+        all_ports = {str(e.dest_port) for e in events if e.dest_port}
+        all_logon_types = {
+            str((e.raw_attributes or {}).get("logonType") or (e.raw_attributes or {}).get("LogonType") or "")
+            for e in events
+        }
+        proto_text = f"{all_descriptions} {all_cmds_lower}"
+        if "winrm" in proto_text or "wsman" in proto_text or "5985" in all_ports or "5986" in all_ports:
+            return "External Remote Services (WinRM / NTLM Brute-Force)"
+        if "smb" in proto_text or "445" in all_ports:
+            return "External Remote Services (SMB Brute-Force)"
+        if "rdp" in proto_text or "remoteinteractive" in proto_text or "3389" in all_ports or "10" in all_logon_types:
+            return "External Remote Services (RDP Brute-Force)"
+        if "ssh" in proto_text or "sshd" in proto_text or "22" in all_ports or any(rid in {"5710", "5712"} for rid in all_rule_ids):
+            return "External Remote Services (SSH Brute-Force)"
+        if "3" in all_logon_types or any("4625" in e.event_id for e in events) or any(rid in {"60122", "60204", "60105"} for rid in all_rule_ids):
+            return "External Remote Services (Network Logon / NTLM Brute-Force)"
+        return "External Remote Services (Authentication Brute-Force)"
 
     has_web_server = any(app in all_proc_names for app in WEB_SERVER_APPS)
     web_exploit_terms = ("w3wp", "httpd", "nginx", "tomcat", "webshell", "cve-", "sql injection", "upload")
@@ -142,8 +160,24 @@ def build_attack_timeline(events: List[ParsedEvent]) -> List[str]:
         event_num = num_match.group(1) if num_match else ""
         groups = [g.lower() for g in raw.get("wazuh_groups", [])]
 
-        if event_num == "11" or "file" in event_id_clean.lower() or "sysmon_file_create" in groups or "targetFilename" in raw or "target_filename" in raw:
-            target_file = raw.get("targetFilename") or raw.get("target_filename") or evt.file_hash or "tệp tin thực thi mới"
+        if (
+            event_num == "11"
+            or "file" in event_id_clean.lower()
+            or "sysmon_file_create" in groups
+            or "syscheck" in groups
+            or "targetFilename" in raw
+            or "target_filename" in raw
+            or "syscheck_path" in raw
+        ):
+            target_file = (
+                raw.get("targetFilename")
+                or raw.get("target_filename")
+                or raw.get("syscheck_path")
+                or raw.get("target_object")
+            )
+            if not target_file:
+                path_match = re.search(r"([A-Za-z]:\\[^\s'\"<>|]+)", str(evt.command_line or raw.get("full_log") or ""))
+                target_file = path_match.group(1) if path_match else (evt.file_hash or "tệp tin đích (không rõ đường dẫn)")
             action_desc = format_timeline_action_desc(
                 "file",
                 proc_name=proc,
@@ -172,6 +206,10 @@ def build_attack_timeline(events: List[ParsedEvent]) -> List[str]:
             cmd_display = evt.command_line or proc
             if len(cmd_display) > 120:
                 cmd_display = cmd_display[:117] + "..."
+            decoded_cmd = extract_decoded_command(evt)
+            if decoded_cmd:
+                dec_disp = decoded_cmd if len(decoded_cmd) <= 120 else decoded_cmd[:117] + "..."
+                cmd_display = f"{cmd_display} | Decoded: {dec_disp}"
             action_desc = format_timeline_action_desc(
                 "process",
                 proc_name=proc,
@@ -200,17 +238,28 @@ def infer_mitre_tactics(
     detected: Set[str] = set()
     valid_tactics_map: Dict[str, str] = {t.lower(): t for t in MITRE_TACTIC_ORDER}
 
-    if "Unknown" not in initial_vector and "Insufficient" not in initial_vector:
-        detected.add("Initial Access")
-
     all_cmds = " ".join([e.command_line or "" for e in events]).lower()
     all_descs = " ".join([str(e.raw_attributes.get("wazuh_rule_description", "")) for e in events]).lower()
     all_groups = {g.lower() for e in events for g in e.raw_attributes.get("wazuh_groups", [])}
 
+    is_failed_auth_only = bool(
+        events
+        and not any(e.process_name for e in events)
+        and (
+            "authentication_failed" in all_groups
+            or "authentication_failures" in all_groups
+            or any("4625" in str(e.event_id) for e in events)
+        )
+        and not any("4624" in str(e.event_id) or "authentication_success" in ((e.raw_attributes or {}).get("wazuh_groups") or []) for e in events)
+    )
+    if "Unknown" not in initial_vector and "Insufficient" not in initial_vector and not is_failed_auth_only:
+        detected.add("Initial Access")
+
+    has_proc_exec = any(bool(e.process_name or e.process_path) for e in events)
     if (
-        any(p in all_cmds for p in ("powershell", "cmd.exe", "wscript", "cscript", "certutil", "mshta"))
+        has_proc_exec
+        or any(p in all_cmds for p in ("powershell", "cmd.exe", "wscript", "cscript", "certutil", "mshta"))
         or any(g in all_groups for g in ("sysmon_process_creation", "execution"))
-        or any(e.command_line for e in events)
     ):
         detected.add("Execution")
 
@@ -369,7 +418,7 @@ def classify_confirmed_attack_and_scope(
                 "reg save", "hklm\\sam", "hklm\\system", "hklm\\security", "sam hive", "sam dump",
             )
         )
-        or any(rid in {"60105", "60106", "60115"} for rid in all_rule_ids)
+        or any(rid in {"60105", "60106", "60115", "60122", "60204"} for rid in all_rule_ids)
         or any("4625" in str(e.event_id) for e in events)
         or any("authentication_failed" in g or "authentication_failure" in g for g in all_groups)
     )
@@ -442,7 +491,7 @@ def classify_confirmed_attack_and_scope(
     c2_ips = sorted({
         e.dest_ip
         for e in events
-        if e.dest_ip and not is_private_ip(e.dest_ip, allow_doc_test_nets=False, invalid_as_private=True)
+        if e.dest_ip and not is_private_ip(e.dest_ip, allow_doc_test_nets=True, invalid_as_private=True)
     })
 
     scope_parts: List[str] = []

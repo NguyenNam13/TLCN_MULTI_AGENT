@@ -228,6 +228,18 @@
         "mitigations": "Enable Windows Defender Credential Guard and LSA Protection (RunAsPPL). Restrict SeDebugPrivilege via Group Policy and block untrusted processes from opening handles to lsass.exe."
       }
     },
+    "T1003.002": {
+      "id": "T1003.002",
+      "document": "Technique ID: T1003.002\nName: OS Credential Dumping: Security Account Manager\nTactic: Credential Access\nDescription: Adversaries may attempt to extract credential material from the Security Account Manager (SAM) database either in the registry or on disk using reg.exe save HKLM\\SAM / HKLM\\SYSTEM or Volume Shadow Copy utilities. (Trích xuất hive SAM/SYSTEM để thu thập NTLM hash cục bộ).\nDetection: Monitor process creation (Sysmon Event ID 1) for reg.exe save HKLM\\SAM, HKLM\\SYSTEM, HKLM\\SECURITY, esentutl.exe, or shadow copy access to \\Windows\\System32\\config\\SAM.\nMitigations: Deploy Windows LAPS and enforce strong unique local administrator passwords. Restrict local administrator privileges, harden Registry ACLs, protect Volume Shadow Copies (VSS), and restrict reg.exe save via AppLocker/WDAC.",
+      "metadata": {
+        "technique_id": "T1003.002",
+        "name": "OS Credential Dumping: Security Account Manager",
+        "tactic": "Credential Access",
+        "description": "Adversaries may attempt to extract credential material from the Security Account Manager (SAM) database either in the registry or on disk using reg.exe save HKLM\\SAM / HKLM\\SYSTEM or Volume Shadow Copy utilities. (Trích xuất hive SAM/SYSTEM để thu thập NTLM hash cục bộ).",
+        "detection": "Monitor process creation (Sysmon Event ID 1) for reg.exe save HKLM\\SAM, HKLM\\SYSTEM, HKLM\\SECURITY, esentutl.exe, or shadow copy access to \\Windows\\System32\\config\\SAM.",
+        "mitigations": "Deploy Windows LAPS and enforce strong unique local administrator passwords. Restrict local administrator privileges, harden Registry ACLs, protect Volume Shadow Copies (VSS), and restrict reg.exe save via AppLocker/WDAC."
+      }
+    },
     "T1105": {
       "id": "T1105",
       "document": "Technique ID: T1105\nName: Ingress Tool Transfer\nTactic: Command and Control\nDescription: Adversaries may transfer tools or binary files from an external command and control system into a compromised environment to stage secondary utilities and malware binaries. (Tải công cụ tấn công, mã độc từ máy chủ C2 bên ngoài vào hệ thống nội bộ bằng certutil, curl, wget, bitsadmin).\nDetection: Monitor process creation and network connection logs for living-off-the-land binaries (certutil.exe -urlcache -split -f, bitsadmin /transfer, curl, wget) making outbound HTTP/HTTPS requests and writing executable files to temp or public directories.\nMitigations: Enforce application allowlisting (WDAC/AppLocker) to block unauthorized binaries downloaded to user-writable folders. Filter outbound connections at the proxy and firewall layers.",

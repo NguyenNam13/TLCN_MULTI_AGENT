@@ -28,7 +28,10 @@ from src.lib.text_utils import IPV4_RE
 
 logger = logging.getLogger("DataIngestionAgent")
 
-_CLI_ENC_REGEX = re.compile(r"(?:-|\/)(?:e|enc|encodedcommand)\s+([A-Za-z0-9+/=]{8,})", re.IGNORECASE)
+_CLI_ENC_REGEX = re.compile(
+    r"(?:^|\s)[-/](?:e|ec|en|enc|enco|encod|encode|encoded|encodedcommand)\s+['\"]?([A-Za-z0-9+/=]{8,})['\"]?",
+    re.IGNORECASE,
+)
 _URL_REGEX = re.compile(r"https?://[a-zA-Z0-9_\-\.\:]+(?:/[^\s'\"]*)?")
 
 
@@ -83,7 +86,7 @@ def extract_preliminary_iocs(
         except ValueError:
             continue
         # Keep non-private/non-reserved classification consistent with Python 3.12+ rules.
-        is_pub = not is_private_ip(cleaned, allow_doc_test_nets=False, invalid_as_private=True)
+        is_pub = not is_private_ip(cleaned, allow_doc_test_nets=True, invalid_as_private=True)
         candidates.append({"type": "IP", "value": cleaned, "is_public": is_pub})
 
     for url_match in _URL_REGEX.findall(text_corpus):

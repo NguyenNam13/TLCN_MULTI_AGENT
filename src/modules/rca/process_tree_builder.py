@@ -65,6 +65,36 @@ def extract_process_info(event: ParsedEvent) -> Optional[Dict[str, Any]]:
     if not p_name and event.process_path:
         p_name = event.process_path.replace("/", "\\").split("\\")[-1]
 
+    if not p_name and not event.parent_process:
+        raw_groups = {str(g).lower() for g in (raw.get("wazuh_groups") or []) if g}
+        evt_id_low = str(event.event_id or "").lower()
+        full_log_str = str(raw.get("full_log") or "").strip()
+        cmd_str = str(event.command_line or "").strip()
+        is_non_proc_event = (
+            not cmd_str
+            or bool(full_log_str and cmd_str == full_log_str)
+            or any(tag in evt_id_low for tag in ("4624", "4625", "4672", "5379", "evtx-"))
+            or bool(
+                raw_groups
+                & {
+                    "authentication_failed",
+                    "authentication_failure",
+                    "authentication_failures",
+                    "authentication_success",
+                    "syscheck",
+                    "firewall",
+                    "ids",
+                    "network_scan",
+                    "vulnerability_scan",
+                    "sca",
+                    "rootcheck",
+                }
+            )
+            or any(s in str(event.source_type or "").lower() for s in ("windowssecurity", "zeek", "suricata"))
+        )
+        if is_non_proc_event:
+            return None
+
     if not p_name and not event.command_line and not event.parent_process:
         return None
 
@@ -140,10 +170,15 @@ def assign_malicious_origin(nodes: List[ProcessNode]) -> None:
                 n.is_malicious_origin = True
                 return
 
-    # Rule 4: Benign system parent (e.g. explorer.exe) -> first direct child is Patient Zero.
+    # Rule 4: Benign system parent (e.g. explorer.exe) or bare shell wrapper (cmd.exe without /c args) -> first direct child is Patient Zero.
     for n in nodes:
         if n.parent_id is None or n.parent_id not in all_node_ids:
-            if n.process_name.lower() in BENIGN_SYSTEM_PARENTS:
+            p_low = n.process_name.lower()
+            cmd_low = (n.command_line or "").strip().strip('"').strip("'").lower()
+            is_bare_cmd_wrapper = p_low == "cmd.exe" and (
+                not cmd_low or cmd_low in {"cmd", "cmd.exe", "c:\\windows\\system32\\cmd.exe"}
+            )
+            if p_low in BENIGN_SYSTEM_PARENTS or is_bare_cmd_wrapper:
                 for child in nodes:
                     if child.parent_id == n.process_id:
                         child.is_malicious_origin = True

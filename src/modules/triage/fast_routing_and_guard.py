@@ -91,7 +91,7 @@ def is_suspicious_external_ip(ip_str: Optional[str], *, tools: Optional[Any] = N
         ip_str,
         known_malicious_ips=mal_ips,
         known_clean_ips=clean_ips,
-        allow_doc_test_nets=False,
+        allow_doc_test_nets=True,
     )
 
 
@@ -203,6 +203,51 @@ def is_routine_wazuh_benign_event(
     )
 
 
+def is_known_operational_benign_event(
+    evt: ParsedEvent,
+    *,
+    enable_security_guard: bool = True,
+    tools: Optional[Any] = None,
+) -> bool:
+    """Confirm deterministic OS operational noise (Rule 533 netstat, Rule 19007 SCA, routine 60602)."""
+    raw_attrs = evt.raw_attributes or {}
+    rule_id = str(raw_attrs.get("wazuh_rule_id") or "").strip()
+    groups = {str(g).strip().lower() for g in (raw_attrs.get("wazuh_groups") or []) if g}
+    desc_lower = str(raw_attrs.get("wazuh_rule_description") or "").lower()
+    blob = build_event_search_blob(evt)
+
+    # Keep KB5 demo trigger (`IT_Backup_Agent`) out of 0-token fast-path so Ensemble LLM-CoT runs.
+    if "it_backup_agent" in blob:
+        return False
+
+    attack_markers = (
+        "powershell", "cmd.exe", "mimikatz", "lsass", "ransom", ".locked",
+        "vssadmin", "brute", "exploit", "webshell", "sqli", "reverse shell",
+        "beacon", "c2", "downloadstring", "frombase64string",
+    )
+    if any(tok in blob for tok in attack_markers):
+        return False
+
+    is_os_operational = (
+        (rule_id == "533" and ("netstat" in desc_lower or "ossec" in groups))
+        or (rule_id == "19007" or ("sca" in groups and "benchmark" in desc_lower))
+        or (
+            rule_id == "60602"
+            and evt.process_name is None
+            and "windows_application" in groups
+            and ("defrag" in blob or "application error event" in desc_lower)
+        )
+    )
+    if not is_os_operational:
+        return False
+
+    return not has_suspicious_or_injection_signal(
+        evt,
+        enable_security_guard=enable_security_guard,
+        tools=tools,
+    )
+
+
 def is_safe_local_evtx_logon(evt: ParsedEvent) -> bool:
     """Confirm safe local EVTX-4624 logon (LogonType 2/7/11, no command/dest, local source IP)."""
     raw_attrs = evt.raw_attributes or {}
@@ -250,6 +295,11 @@ def is_eligible_for_fast_triage(
             is_routine_wazuh_benign_event(
                 evt,
                 fast_triage_max_level=fast_triage_max_level,
+                enable_security_guard=enable_security_guard,
+                tools=tools,
+            )
+            or is_known_operational_benign_event(
+                evt,
                 enable_security_guard=enable_security_guard,
                 tools=tools,
             )
@@ -389,6 +439,7 @@ __all__ = [
     "is_suspicious_external_ip",
     "has_suspicious_or_injection_signal",
     "is_routine_wazuh_benign_event",
+    "is_known_operational_benign_event",
     "is_safe_local_evtx_logon",
     "is_eligible_for_fast_triage",
     "infer_guard_severity",

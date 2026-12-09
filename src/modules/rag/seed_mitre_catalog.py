@@ -407,6 +407,25 @@ MITRE_SEED_CATALOG: List[Dict[str, str]] = [
         ),
     },
     {
+        "technique_id": "T1003.002",
+        "name": "OS Credential Dumping: Security Account Manager",
+        "tactic": "Credential Access",
+        "description": (
+            "Adversaries may attempt to extract credential material from the Security Account Manager "
+            "(SAM) database either in the registry or on disk using reg.exe save HKLM\\SAM / HKLM\\SYSTEM "
+            "or Volume Shadow Copy utilities. (Trích xuất hive SAM/SYSTEM để thu thập NTLM hash cục bộ)."
+        ),
+        "detection": (
+            "Monitor process creation (Sysmon Event ID 1) for reg.exe save HKLM\\SAM, HKLM\\SYSTEM, "
+            "HKLM\\SECURITY, esentutl.exe, or shadow copy access to \\Windows\\System32\\config\\SAM."
+        ),
+        "mitigations": (
+            "Deploy Windows LAPS and enforce strong unique local administrator passwords. Restrict local "
+            "administrator privileges, harden Registry ACLs, protect Volume Shadow Copies (VSS), and "
+            "restrict reg.exe save via AppLocker/WDAC."
+        ),
+    },
+    {
         "technique_id": "T1105",
         "name": "Ingress Tool Transfer",
         "tactic": "Command and Control",

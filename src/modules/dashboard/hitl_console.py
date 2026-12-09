@@ -200,15 +200,15 @@ def render_hitl_action_cards(
             for a in state.recommended_actions
         )
         if has_approved_reversible:
-            with st.popover("Hoàn tác Tất cả (Rollback All)", use_container_width=True):
-                st.markdown("**Chọn lý do hoàn tác toàn bộ:**")
+            with st.popover("Thu hồi / Hủy Đề xuất (Revoke All Advisory)", use_container_width=True):
+                st.markdown("**Chọn lý do thu hồi toàn bộ đề xuất:**")
                 reason_all_str = st.selectbox(
                     "Lý do",
                     options=ROLLBACK_ALL_REASON_OPTIONS,
                     key="rb_reason_all_select",
                 )
-                rb_all_notes = st.text_input("Ghi chú hoàn tác toàn bộ", key="rb_all_notes")
-                if st.button("Xác nhận Hoàn tác Toàn bộ", key="btn_confirm_rb_all", type="primary", use_container_width=True):
+                rb_all_notes = st.text_input("Ghi chú thu hồi toàn bộ", key="rb_all_notes")
+                if st.button("Xác nhận Thu hồi Toàn bộ Đề xuất", key="btn_confirm_rb_all", type="primary", use_container_width=True):
                     parsed_reason = RollbackReason.FALSE_POSITIVE
                     if "SERVICE_DISRUPTION" in reason_all_str:
                         parsed_reason = RollbackReason.SERVICE_DISRUPTION
@@ -216,10 +216,10 @@ def render_hitl_action_cards(
                         parsed_reason = RollbackReason.RECOVERY_COMPLETE
                     try:
                         hitl_mgr.rollback_all(state, reason=parsed_reason, notes=rb_all_notes)
-                        st.success("Đã hoàn tác toàn bộ các hành động phản ứng!")
+                        st.success("Đã thu hồi toàn bộ các đề xuất khuyến nghị!")
                         st.rerun()
                     except Exception as exc:
-                        st.error(f"Lỗi hoàn tác: {exc}")
+                        st.error(f"Lỗi thu hồi đề xuất: {exc}")
 
     if not can_approve_all:
         st.caption("*Nút 'Phê duyệt Tất cả' bị khóa do danh sách có hành động rủi ro cao cần quyền SOC Manager.*")
@@ -352,28 +352,28 @@ def render_hitl_action_cards(
                         "(KILL_PROCESS) hoặc không có kịch bản đảo ngược."
                     )
                 else:
-                    with st.expander(f"🔄 Hoàn tác (Rollback) Hành động #{idx + 1}"):
+                    with st.expander(f"🔄 Thu hồi / Hủy Đề xuất #{idx + 1} (Kèm lệnh Rollback tham khảo)"):
                         rollback_cmd = (
                             act.script_bundle.rollback_script
                             if act.script_bundle and act.script_bundle.rollback_script
                             else "N/A"
                         )
-                        st.caption(f"**Lệnh khôi phục dự kiến:** `{rollback_cmd}`")
+                        st.caption(f"**Lệnh hoàn tác tham khảo cho SOC (nếu đã triển khai thủ công):** `{rollback_cmd}`")
                         col_rb1, col_rb2 = st.columns(LAYOUT_RATIOS.get("hitl_rollback", [1, 2]))
                         with col_rb1:
                             reason_choice = st.selectbox(
-                                "Lý do hoàn tác",
+                                "Lý do thu hồi",
                                 options=ROLLBACK_SINGLE_REASON_OPTIONS,
                                 key=f"rb_reason_choice_{idx}",
                             )
                         with col_rb2:
                             rb_note = st.text_input(
-                                "Ghi chú hoàn tác",
+                                "Ghi chú thu hồi",
                                 placeholder="Nhập lý do chi tiết hoặc mã phiếu yêu cầu...",
                                 key=f"rb_note_{idx}",
                             )
 
-                        if st.button(f"🚨 Xác nhận Hoàn tác #{idx + 1}", key=f"btn_do_rb_{idx}", type="primary"):
+                        if st.button(f"🚨 Xác nhận Thu hồi Đề xuất #{idx + 1}", key=f"btn_do_rb_{idx}", type="primary"):
                             try:
                                 hitl_mgr.rollback_action(
                                     state=state,
@@ -381,10 +381,10 @@ def render_hitl_action_cards(
                                     reason=RollbackReason(reason_choice),
                                     notes=rb_note,
                                 )
-                                st.success(f"Đã hoàn tác thành công hành động #{idx + 1}!")
+                                st.success(f"Đã thu hồi đề xuất #{idx + 1}!")
                                 st.rerun()
                             except Exception as exc:
-                                st.error(f"Lỗi khi hoàn tác: {exc}")
+                                st.error(f"Lỗi khi thu hồi đề xuất: {exc}")
 
 
 def render_ir_hitl_tab(
@@ -404,16 +404,16 @@ def render_ir_hitl_tab(
 
     with col_act1:
         if st.button(
-            "Thực thi Hành động đã Duyệt & Báo cáo",
+            "Xác nhận Gói Khuyến nghị (SOC Handoff) & Xuất Báo cáo",
             type="primary",
             use_container_width=True,
-            help="Kích hoạt Active Response và chuyển tiếp sang Reporting Agent",
+            help="Xác nhận gói khuyến nghị Advisory-Only (SOC Handoff) và chuyển tiếp sang Reporting Agent",
         ):
-            with st.spinner("Đang thực thi các hành động đã phê duyệt và sinh báo cáo sự cố..."):
+            with st.spinner("Đang đóng gói khuyến nghị SOC Handoff và sinh báo cáo sự cố..."):
                 orch = orchestrator if orchestrator is not None else st.session_state.get("orchestrator")
                 state.analyst_approved = any(a.is_approved is True for a in state.recommended_actions)
                 state.analyst_feedback = (
-                    f"Kế hoạch can thiệp được xác nhận trên giao diện Web HITL bởi {current_user_role}"
+                    f"Gói khuyến nghị được thẩm định trên giao diện Web HITL bởi {current_user_role} (Chờ đội SOC triển khai thủ công)"
                 )
                 if callable(resume_after_hitl_fn):
                     final_state = resume_after_hitl_fn(
@@ -430,7 +430,7 @@ def render_ir_hitl_tab(
                 st.session_state.incident_state = final_state
                 st.session_state.current_node = None
                 persist_cb(final_state)
-                st.success("Đã hoàn tất thực thi các hành động và xuất bản Báo cáo Điều tra Toàn diện!")
+                st.success("Đã xác nhận Gói Khuyến nghị (SOC Handoff) và xuất bản Báo cáo Điều tra Toàn diện!")
                 st.rerun()
 
     with col_act2:

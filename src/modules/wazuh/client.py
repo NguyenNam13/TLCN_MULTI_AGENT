@@ -9,7 +9,7 @@ from src.lib.schemas import ActionType, ParsedEvent, RecommendedAction, Severity
 
 
 class WazuhClientTool:
-    """Wazuh Manager client tool for alert parsing, loading, and Active Response packaging."""
+    """Wazuh Manager client tool for alert parsing, loading, and Advisory-Only Active Response packaging."""
 
     @staticmethod
     def map_rule_level_to_severity(level: int) -> SeverityLevel:
@@ -59,7 +59,7 @@ class WazuhClientTool:
         command: str,
         target_ip: Optional[str] = None,
     ) -> RecommendedAction:
-        """Build a `RecommendedAction` representing a Wazuh Active Response command."""
+        """Build an Advisory-Only `RecommendedAction` packaging a Wazuh Active Response reference command."""
         action_map = {
             "firewall-drop": ActionType.BLOCK_IP,
             "host-isolate": ActionType.ISOLATE_HOST,
@@ -71,9 +71,15 @@ class WazuhClientTool:
         return RecommendedAction(
             action_type=act_type,
             target=target,
-            description=f"Wazuh Active Response [{command}] trên Agent ID {agent_id} (Target: {target}).",
+            description=f"[Khuyến nghị thủ công — chưa thực thi] Wazuh Active Response [{command}] trên Agent ID {agent_id} (Target: {target}).",
             priority=1,
             require_human_approval=True,
+            parameters={
+                "execution_status": "ADVISORY_ONLY",
+                "advisory_only": True,
+                "wazuh_agent_id": str(agent_id),
+                "command": str(command),
+            },
         )
 
 

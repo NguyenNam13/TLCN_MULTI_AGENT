@@ -19,7 +19,10 @@ _CONTEXT_USER_RE = re.compile(
     r"(?:\s+from|\s+at|\s+on|\s*[,;:]|\s*$)",
     re.IGNORECASE,
 )
-_POWERSHELL_ENC_RE = re.compile(r"-(?:e|enc|encodedcommand)\s+([A-Za-z0-9+/=]+)", re.IGNORECASE)
+_POWERSHELL_ENC_RE = re.compile(
+    r"(?:^|\s)[-/](?:e|ec|en|enc|enco|encod|encode|encoded|encodedcommand)\s+['\"]?([A-Za-z0-9+/=]{8,})['\"]?",
+    re.IGNORECASE,
+)
 _STOPWORDS_EXPLICIT = frozenset({"invalid", "unknown", "none", "a", "an", "the"})
 _STOPWORDS_CONTEXT = frozenset(
     {"invalid", "user", "unknown", "none", "a", "an", "the", "authentication", "failed", "password"}
@@ -79,8 +82,8 @@ def parse_log_timestamp(raw_ts: Any) -> datetime:
 
 
 def extract_encoded_powershell_payload(cmd_line: Optional[str]) -> Optional[str]:
-    """Trích xuất chuỗi Base64 đi sau tham số -enc/-e/-encodedcommand nếu có."""
-    if not cmd_line or "-enc" not in str(cmd_line).lower():
+    """Trích xuất chuỗi Base64 đi sau tham số -e/-ec/-enc/-encodedcommand nếu có."""
+    if not cmd_line:
         return None
     match = _POWERSHELL_ENC_RE.search(str(cmd_line))
     return match.group(1) if match else None
