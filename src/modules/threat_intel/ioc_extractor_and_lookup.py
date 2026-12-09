@@ -242,9 +242,12 @@ def lookup_iocs_parallel(
                         try:
                             feed_hits = kb.query_threat_feed(val, n_results=1)
                             for hit in feed_hits or []:
-                                hit_val = str(hit.get("value") or "").strip()
+                                hit_val = str(hit.get("value") or hit.get("indicator") or "").strip()
                                 if hit_val and hit_val.lower() == str(val).strip().lower():
-                                    rep = int(hit.get("reputation_score", 90 if hit.get("is_malicious", True) else 0))
+                                    raw_rep = hit.get("reputation_score")
+                                    if raw_rep is None and hit.get("confidence") is not None:
+                                        raw_rep = round(float(hit.get("confidence")) * 100)
+                                    rep = int(raw_rep if raw_rep is not None else (90 if hit.get("is_malicious", True) else 0))
                                     is_mal = bool(hit.get("is_malicious", rep >= 50)) or rep >= 50
                                     res.reputation_score = rep
                                     res.is_malicious = is_mal

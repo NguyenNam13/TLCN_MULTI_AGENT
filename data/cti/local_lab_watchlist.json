@@ -1,0 +1,16 @@
+{
+  "description": "Internal SOC Lab Watchlist for EVE-NG adversary subnet indicators (transparent internal feed, never impersonates external VirusTotal/AbuseIPDB).",
+  "ips": {
+    "203.0.113.10": {
+      "reputation_score": 85,
+      "is_malicious": true,
+      "threat_actor": "EVE-NG Lab Adversary (Simulated External Subnet)",
+      "country": "LAB",
+      "isp": "EVE-NG Attacker Subnet (RFC 5737 TEST-NET-3)",
+      "source": "Local Lab Watchlist (Internal SOC Feed)",
+      "categories": ["Lab-External-Adversary", "EVE-NG-Attack-Node"]
+    }
+  },
+  "domains": {},
+  "urls": {}
+}

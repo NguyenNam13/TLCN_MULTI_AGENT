@@ -15,11 +15,24 @@ def format_enrichment_summary(
     llm_assessment: Optional[str] = None,
 ) -> str:
     """Format the CTI enrichment summary banner covering IoCs, threat actors, and MITRE count."""
-    status_label = "PHÁT HIỆN CHỈ DẤU ĐỘC HẠI" if is_malicious else "CHƯA GHI NHẬN IOC ĐỘC HẠI RÕ RÀNG"
+    score_int = int(round(float(threat_score)))
+    if malicious_count > 0:
+        status_label = "PHÁT HIỆN CHỈ DẤU ĐỘC HẠI"
+        ioc_line = f"• IoC độc hại / Tổng IoC: {malicious_count}/{total_iocs} (Threat Score: {score_int}/100)"
+    elif total_iocs > 0 and is_malicious:
+        status_label = "CHƯA GHI NHẬN IOC TRÊN FEED CÔNG CỘNG (CẢNH BÁO THEO HÀNH VI)"
+        ioc_line = f"• IoC đã kiểm tra: {total_iocs} (0 khớp blacklist công cộng; đối chiếu ngữ cảnh nội bộ)"
+    elif total_iocs == 0 and is_malicious:
+        status_label = "KHÔNG CÓ IOC MẠNG — PHÁT HIỆN THEO HÀNH VI ENDPOINT (MITRE ATT&CK)"
+        ioc_line = "• IoC mạng/hash bên ngoài: 0 (Sự cố hành vi nội bộ Endpoint — đánh giá theo MITRE ATT&CK)"
+    else:
+        status_label = "CHƯA GHI NHẬN IOC ĐỘC HẠI RÕ RÀNG"
+        ioc_line = f"• IoC độc hại / Tổng IoC: {malicious_count}/{total_iocs} (Threat Score: {score_int}/100)"
+
     actors_text = ", ".join(threat_actors) if threat_actors else "Chưa định danh nhóm tấn công cụ thể"
     lines = [
         f"[CTI Enrichment] Trạng thái: {status_label}",
-        f"• IoC độc hại / Tổng IoC: {malicious_count}/{total_iocs} (Threat Score: {int(round(float(threat_score)))}/100)",
+        ioc_line,
         f"• Nhóm đe dọa liên quan: {actors_text}",
         f"• Kỹ thuật MITRE ATT&CK ánh xạ: {mitre_count}",
     ]

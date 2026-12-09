@@ -168,22 +168,39 @@ def render_ioc_table(threat_intel: Optional[ThreatIntelEnrichment]) -> None:
     """Render the Dark SOC IoC table and Threat Actors / CTI feeds summary card."""
     st.markdown("#### Danh sách Chỉ số Xâm phạm (IoC Table)")
 
-    if not threat_intel or not threat_intel.extracted_iocs:
-        st.info("Chưa có chỉ số IoC nào được trích xuất hoặc sự cố chưa chuyển qua Threat Intel Agent.")
+    if threat_intel is None:
+        st.info("Sự cố chưa chuyển qua Threat Intel Agent (hoặc đã được đóng sớm do False Positive).")
         return
 
-    data = format_ioc_table_data(threat_intel)
-    st.dataframe(
-        data,
-        use_container_width=True,
-        column_config=build_streamlit_column_config(get_ioc_table_column_config()),
-    )
+    extracted_iocs = threat_intel.extracted_iocs or []
+    raw_summary = str(threat_intel.enrichment_summary or "").strip()
+
+    if not extracted_iocs:
+        st.info(
+            "Agent 03 đã hoàn tất phân tích: không phát hiện IoC mạng/hash ngoại lai "
+            "(IP công cộng, Domain, URL, File Hash) vì đây là sự cố hành vi nội bộ Endpoint — "
+            "xem ánh xạ kỹ thuật MITRE ATT&CK bên dưới."
+        )
+        if not raw_summary or "0/0 IoC" in raw_summary:
+            summary_text = (
+                "Không có IoC mạng/hash bên ngoài (sự cố hành vi nội bộ Endpoint). "
+                "Đánh giá mối đe dọa được xác định qua ánh xạ kỹ thuật MITRE ATT&CK và phân tích ngữ cảnh RCA."
+            )
+        else:
+            summary_text = raw_summary
+    else:
+        data = format_ioc_table_data(threat_intel)
+        st.dataframe(
+            data,
+            use_container_width=True,
+            column_config=build_streamlit_column_config(get_ioc_table_column_config()),
+        )
+        summary_text = (
+            raw_summary
+            or "Đã hoàn tất phân tích bóc tách và đối soát với các cơ sở dữ liệu tình báo an ninh mạng."
+        )
 
     actors = threat_intel.related_threat_actors or []
-    summary_text = (
-        threat_intel.enrichment_summary
-        or "Đã hoàn tất phân tích bóc tách và đối soát với các cơ sở dữ liệu tình báo an ninh mạng."
-    )
     feed_avail = get_cti_feed_availability()
 
     st.markdown(
@@ -349,13 +366,23 @@ def render_ioc_siem_view(
     actors_list = getattr(ti, "related_threat_actors", []) if ti else []
     tech_list = getattr(ti, "mitre_techniques", []) if ti else []
 
+    if mal_cnt > 0:
+        ioc_delta = "Đã gắn cờ CTI"
+        ioc_delta_color = "inverse"
+    elif total_cnt == 0:
+        ioc_delta = "Hành vi nội bộ (0 IoC mạng)"
+        ioc_delta_color = "off"
+    else:
+        ioc_delta = "Chưa ghi nhận độc hại"
+        ioc_delta_color = "normal"
+
     c_kpi1, c_kpi2, c_kpi3, c_kpi4 = st.columns(LAYOUT_RATIOS.get("cti_kpi_4", 4))
     c_kpi1.metric("🔍 Tổng IoCs Bóc Tách", f"{total_cnt} chỉ số")
     c_kpi2.metric(
         "🚨 IoC Độc Hại Xác Nhận",
         f"{mal_cnt} độc hại",
-        delta="Đã gắn cờ CTI" if mal_cnt > 0 else "An toàn",
-        delta_color="inverse" if mal_cnt > 0 else "normal",
+        delta=ioc_delta,
+        delta_color=ioc_delta_color,
     )
     c_kpi3.metric("🎯 Kỹ Thuật MITRE ATT&CK", f"{len(tech_list)} kỹ thuật")
     c_kpi4.metric(

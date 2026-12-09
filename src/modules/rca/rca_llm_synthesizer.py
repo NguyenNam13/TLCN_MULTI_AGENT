@@ -131,8 +131,28 @@ def merge_llm_analysis_into_state(state: IncidentState, analysis: RCALLMAnalysis
             }
         )
         if analysis.refined_initial_access_vector and analysis.refined_initial_access_vector.strip():
-            if is_generic_vec or has_feedback:
-                state.rca_result.initial_access_vector = analysis.refined_initial_access_vector.strip()
+            refined_vec = analysis.refined_initial_access_vector.strip()
+            refined_low = refined_vec.lower()
+            tree_names = " ".join(
+                getattr(n, "process_name", "") or ""
+                for n in (getattr(state.rca_result, "process_tree", None) or [])
+            ).lower()
+            has_office_macro_evidence = any(
+                tok in tree_names
+                for tok in ("winword", "excel", "powerpnt", "outlook")
+            ) or any(
+                any(
+                    tok in f"{getattr(ev, 'process_name', '') or ''} {getattr(ev, 'parent_process', '') or ''} {getattr(ev, 'command_line', '') or ''}".lower()
+                    for tok in ("winword", "excel", "powerpnt", "outlook", ".docm", ".xlsm", ".pptm", "t1566")
+                )
+                for ev in (state.parsed_events or [])
+            )
+            hallucinated_macro = (
+                any(tok in refined_low for tok in ("office", "macro", "winword", "excel", "spearphishing"))
+                and not has_office_macro_evidence
+            )
+            if (is_generic_vec or has_feedback) and not hallucinated_macro:
+                state.rca_result.initial_access_vector = refined_vec
 
         det_type = (state.rca_result.confirmed_attack_type or "").strip()
         det_type_lower = det_type.lower()
@@ -320,7 +340,8 @@ def generate_llm_root_cause_narrative(
             f"1. Kỹ thuật lẩn tránh (Defense Evasion): Kẻ tấn công áp dụng kỹ thuật lẩn tránh nào (mã hóa câu lệnh base64, lợi dụng LOLBins hệ thống, quy trình con ngụy trang, vô hiệu hóa cơ chế phòng vệ)?\n"
             f"2. Mục đích của các tiến trình con: Vai trò và mục tiêu cụ thể của từng tiến trình trong cây (tải payload từ C2, trinh sát mạng/hệ thống, leo thang đặc quyền, duy trì quyền truy cập)?\n"
             f"3. Động cơ và bản chất cuộc tấn công: Mục đích cuối cùng của kẻ tấn công là gì (gián điệp mạng, triển khai ransomware, đánh cắp thông tin định danh, thiết lập bàn đạp lây lan)?\n\n"
-            f"Hãy phản hồi bằng JSON chuẩn schema RCALLMAnalysis bám sát bằng chứng đã cung cấp."
+            f"Hãy phản hồi bằng JSON chuẩn schema RCALLMAnalysis bám sát bằng chứng đã cung cấp.\n"
+            f"Quy tắc chống bịa đặt: TUYỆT ĐỐI KHÔNG tự suy diễn 'Office Macro', 'WINWORD.EXE', 'EXCEL.EXE' hay 'Spearphishing tài liệu' nếu không xuất hiện trực tiếp trong cây tiến trình hoặc bằng chứng log."
         )
 
         structured_obj, used_real_llm, info = invoke_structured_llm(
@@ -486,7 +507,7 @@ def correlate_rca_with_threat_intel(
             if ioc.is_malicious
             and ioc.ioc_type.upper() == "IP"
             and ioc.value
-            and not is_private_ip(ioc.value, allow_doc_test_nets=False, invalid_as_private=True)
+            and not is_private_ip(ioc.value, allow_doc_test_nets=True, invalid_as_private=True)
         })
         current_scope = rca_res.attack_scope or ""
         missing_ips = [ip for ip in malicious_ext_ips if ip not in current_scope]

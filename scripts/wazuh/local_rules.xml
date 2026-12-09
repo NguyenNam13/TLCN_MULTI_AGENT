@@ -1,0 +1,123 @@
+<!-- /var/ossec/etc/rules/local_rules.xml on Wazuh OVA (172.16.65.143) -->
+<!-- SOC Multi-Agent Demo Rules: Detection, Investigation & Advisory-Only (P0 + P1) -->
+<group name="soc_demo,windows,">
+
+  <!-- KB1a: Sysmon Event 1 - Behavioral Encoded PowerShell / Download Cradle -->
+  <rule id="100101" level="11">
+    <if_group>windows</if_group>
+    <field name="win.system.eventID">^1$</field>
+    <field name="win.eventdata.image" type="pcre2">(?i)\\(powershell|pwsh)\.exe$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)((?:^|\s)-(?:e|en|enc|enco|encod|encode|encoded|encodedcommand)\s+[A-Za-z0-9+/=]{20,}|downloadstring|invoke-expression|\biex\b|frombase64string|net\.webclient|invoke-webrequest)</field>
+    <description>SOC Demo: Suspicious Encoded PowerShell or Download Cradle Executed by $(win.eventdata.parentImage) on $(win.system.computer)</description>
+    <group>sysmon,powershell,soc_demo,</group>
+    <mitre>
+      <id>T1059.001</id>
+      <id>T1027</id>
+      <id>T1105</id>
+    </mitre>
+  </rule>
+
+  <!-- KB1b: PowerShell Event 4104 - Companion ScriptBlock Audit (level 6: stored on Wazuh without racing Event 1 webhook) -->
+  <rule id="100108" level="6">
+    <if_group>windows</if_group>
+    <field name="win.system.eventID">^4104$</field>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)(downloadstring|invoke-expression|\biex\b|frombase64string|net\.webclient)</field>
+    <description>SOC Demo: PowerShell ScriptBlock Download Cradle Audit on $(win.system.computer)</description>
+    <group>powershell,soc_demo,</group>
+    <mitre>
+      <id>T1059.001</id>
+    </mitre>
+  </rule>
+
+  <!-- KB1c: Sysmon Event 3 - Behavioral Outbound External Connection from Script/LOLBin (no hardcoded lab IP) -->
+  <rule id="100107" level="10">
+    <if_group>windows</if_group>
+    <field name="win.system.eventID">^3$</field>
+    <field name="win.eventdata.initiated">^true$</field>
+    <field name="win.eventdata.image" type="pcre2">(?i)\\(powershell|pwsh|wscript|cscript|mshta|certutil|bitsadmin|rundll32|regsvr32)\.exe$</field>
+    <field name="win.eventdata.destinationIp" type="pcre2" negate="yes">^(127\.|::1|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|169\.254\.|fe80:|fc00:|fd00:)</field>
+    <description>SOC Demo: Behavioral Outbound External Connection from Script/LOLBin $(win.eventdata.image) to $(win.eventdata.destinationIp):$(win.eventdata.destinationPort) on $(win.system.computer)</description>
+    <group>sysmon,c2,soc_demo,</group>
+    <mitre>
+      <id>T1071.001</id>
+    </mitre>
+  </rule>
+
+  <!-- KB2a: Registry Credential Hive Dumping (SAM / SYSTEM / SECURITY) - ONLY T1003.002 -->
+  <rule id="100102" level="12">
+    <if_group>windows</if_group>
+    <field name="win.system.eventID">^1$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\breg(?:\.exe)?\s+(?:save|export)\s+["']?(?:hklm|hkey_local_machine)\\(sam|system|security)\b</field>
+    <description>SOC Demo: Registry Credential Hive Dumping (SAM/SYSTEM/SECURITY) Executed on $(win.system.computer)</description>
+    <group>sysmon,credential_access,soc_demo,</group>
+    <mitre>
+      <id>T1003.002</id>
+    </mitre>
+  </rule>
+
+  <!-- KB2b: LSASS Memory Dumping via CLI tools - ONLY T1003.001 -->
+  <rule id="100112" level="12">
+    <if_group>windows</if_group>
+    <field name="win.system.eventID">^1$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(procdump.*lsass|comsvcs\.dll.*minidump|mimikatz|sekurlsa|nanodump|pypykatz)</field>
+    <description>SOC Demo: LSASS Memory Credential Dumping Tool Executed on $(win.system.computer)</description>
+    <group>sysmon,credential_access,soc_demo,</group>
+    <mitre>
+      <id>T1003.001</id>
+    </mitre>
+  </rule>
+
+  <!-- KB2c: Sysmon Event 10 - Suspicious LSASS Memory Read Access (system binaries excluded) - ONLY T1003.001 -->
+  <rule id="100113" level="12">
+    <if_group>windows</if_group>
+    <field name="win.system.eventID">^10$</field>
+    <field name="win.eventdata.targetImage" type="pcre2">(?i)\\lsass\.exe$</field>
+    <field name="win.eventdata.grantedAccess" type="pcre2">(?i)^(0x1010|0x1038|0x1410|0x1438|0x143a|0x1fffff)$</field>
+    <field name="win.eventdata.sourceImage" type="pcre2" negate="yes">(?i)\\(csrss|wininit|services|svchost|lsass|msmpeng|wmiprvse|taskmgr|system)\.exe$</field>
+    <description>SOC Demo: Suspicious LSASS Memory Read Access by $(win.eventdata.sourceImage) on $(win.system.computer)</description>
+    <group>sysmon,credential_access,soc_demo,</group>
+    <mitre>
+      <id>T1003.001</id>
+    </mitre>
+  </rule>
+
+  <!-- KB3a: Base FIM event in C:\Demo_Data (level 6: single edit does not fire ransomware alarm) -->
+  <rule id="100116" level="6">
+    <if_sid>550, 553, 554</if_sid>
+    <field name="file" type="pcre2">(?i)^c:\\demo_data\\</field>
+    <description>SOC Demo: FIM file change detected in monitored directory C:\Demo_Data ($(file))</description>
+    <group>syscheck,soc_demo,</group>
+  </rule>
+
+  <!-- KB3b: Behavioral Ransomware Mass File Modification Burst (>=8 files in 20s) -->
+  <rule id="100106" level="12" frequency="8" timeframe="20">
+    <if_matched_sid>100116</if_matched_sid>
+    <same_location />
+    <description>SOC Demo: Rapid Mass File Modification Burst Detected by FIM (&gt;=8 files/20s) - Suspected Ransomware Activity on $(agent.name)</description>
+    <group>syscheck,ransomware,soc_demo,</group>
+    <mitre>
+      <id>T1486</id>
+    </mitre>
+  </rule>
+
+  <!-- KB3c: Sysmon Event 1 - Behavioral Shadow Copy Probe / Recovery Inhibition -->
+  <rule id="100117" level="11">
+    <if_group>windows</if_group>
+    <field name="win.system.eventID">^1$</field>
+    <field name="win.eventdata.image" type="pcre2">(?i)\\(vssadmin|wbadmin|bcdedit|wmic)\.exe$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(delete\s+shadows|list\s+shadows|shadowcopy|resize\s+shadowstorage|delete\s+catalog|recoveryenabled\s+no)</field>
+    <description>SOC Demo: Shadow Copy Probe or Recovery Inhibition Attempt ($(win.eventdata.commandLine)) on $(win.system.computer)</description>
+    <group>sysmon,ransomware,soc_demo,</group>
+    <mitre>
+      <id>T1490</id>
+    </mitre>
+  </rule>
+
+  <!-- Tuning: Suppress benign Windows PowerShell AppLocker/CLM policy test scripts in Temp -->
+  <rule id="100121" level="0">
+    <if_sid>92201, 92213</if_sid>
+    <field name="win.eventdata.targetFilename" type="pcre2">(?i)\\__PSScriptPolicyTest_[a-z0-9]+\.[a-z0-9]+\.ps1$</field>
+    <description>SOC Tuning: Suppress benign PowerShell AppLocker policy test probe file</description>
+  </rule>
+
+</group>

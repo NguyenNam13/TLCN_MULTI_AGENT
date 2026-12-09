@@ -20,6 +20,7 @@ from .fast_routing_and_guard import build_event_search_blob
 
 _HIGH_RISK_TECHNIQUES = frozenset({
     "T1059.001", "T1027", "T1105", "T1071.001", "T1053.005", "T1078.002", "T1110.003",
+    "T1003.001", "T1003.002", "T1003.003", "T1486", "T1490",
 })
 _RECON_TECHNIQUES = frozenset({"T1018", "T1046", "T1595.002", "T1087.002"})
 
@@ -233,7 +234,7 @@ def classify_attack_category_and_type(
                 "user unknown", "bad username", "comsvcs.dll", "minidump",
             )
         )
-        or any(rid in {"60105", "60106", "60115"} for rid in all_rule_ids)
+        or any(rid in {"60105", "60106", "60115", "60122", "60204"} for rid in all_rule_ids)
         or any("4625" in eid for eid in all_event_ids)
         or any(g in all_groups for g in ("authentication_failed", "authentication_failure"))
         or any(t.startswith(("T1110", "T1078", "T1003", "T1056")) for t in resolved_mitre)

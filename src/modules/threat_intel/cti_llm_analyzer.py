@@ -222,13 +222,23 @@ def build_cti_enrichment_summary(
     mitre_count: int,
     llm_assessment: Optional[str] = None,
 ) -> str:
-    """Build enrichment summary combining legacy contract phrases with `design` CTI summary block."""
-    if is_incident_malicious:
+    """Build 3-state enrichment summary eliminating `0/0 IoC ... Nguy cơ cao` contradictions."""
+    if malicious_count > 0:
         headline = (
             f"Phát hiện {malicious_count}/{total_iocs} IoC độc hại đã xác nhận. "
             f"Threat Score: {threat_score}/100 (Nguy cơ cao). "
             f"Nhóm tấn công liên quan: {', '.join(threat_actors) if threat_actors else 'Chưa xác định'}. "
             f"Ánh xạ {mitre_count} kỹ thuật MITRE ATT&CK."
+        )
+    elif is_incident_malicious and total_iocs > 0:
+        headline = (
+            f"Đã kiểm tra {total_iocs} IoC mạng bên ngoài (0 khớp blacklist công cộng; cần đối chiếu ngữ cảnh nội bộ). "
+            f"Đánh giá rủi ro theo {mitre_count} kỹ thuật MITRE ATT&CK và hành vi endpoint."
+        )
+    elif is_incident_malicious and total_iocs == 0:
+        headline = (
+            f"Không có IoC mạng/hash bên ngoài (sự cố hành vi nội bộ Endpoint). "
+            f"Đánh giá rủi ro theo {mitre_count} kỹ thuật MITRE ATT&CK (Không áp dụng điểm CTI IoC)."
         )
     else:
         headline = (

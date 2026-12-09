@@ -4,17 +4,20 @@
 import base64
 import ipaddress
 import json
+import os
 import re
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Union
 
 from src.lib.config import (
     get_abuseipdb_api_key,
     get_cti_feed_availability,
     get_otx_api_key,
+    get_project_root,
     get_virustotal_api_key,
 )
 from src.lib.network_utils import is_private_ip as lib_is_private_ip
@@ -105,6 +108,22 @@ class ThreatIntelTools:
         if use_cache:
             cls.set_cache(cache_type, value, item)
         return item
+
+    @classmethod
+    def _load_local_lab_watchlist(cls) -> Dict[str, Dict[str, Any]]:
+        """Load transparent internal lab watchlist (disabled under pytest unless explicitly enabled)."""
+        if os.getenv("PYTEST_CURRENT_TEST") and os.getenv("SOC_ENABLE_LOCAL_WATCHLIST") != "1":
+            return {}
+        if os.getenv("SOC_DISABLE_LOCAL_WATCHLIST") == "1":
+            return {}
+        watchlist_path = Path(get_project_root()) / "data" / "cti" / "local_lab_watchlist.json"
+        if not watchlist_path.is_file():
+            return {}
+        try:
+            loaded = json.loads(watchlist_path.read_text(encoding="utf-8"))
+            return loaded if isinstance(loaded, dict) else {}
+        except Exception:
+            return {}
 
     @classmethod
     def _item_from_catalog(cls, ioc_type: str, value: str, info: Dict[str, Any]) -> IoCItem:
@@ -279,6 +298,15 @@ class ThreatIntelTools:
             res = cls._item_from_catalog("IP", cleaned_ip, cls.KNOWN_MALICIOUS_IPS[cleaned_ip])
             return cls._store_if_requested("IP", cleaned_ip, res, use_cache)
 
+        watchlist = cls._load_local_lab_watchlist()
+        wl_ips = watchlist.get("ips") if isinstance(watchlist.get("ips"), dict) else {}
+        if cleaned_ip in wl_ips and isinstance(wl_ips[cleaned_ip], dict):
+            entry = dict(wl_ips[cleaned_ip])
+            entry.setdefault("status", "local_lab_watchlist_match")
+            entry.setdefault("source", "Local Lab Watchlist (Internal SOC Feed)")
+            res = cls._item_from_catalog("IP", cleaned_ip, entry)
+            return cls._store_if_requested("IP", cleaned_ip, res, use_cache)
+
         if cleaned_ip in cls.KNOWN_CLEAN_IPS:
             res = IoCItem(
                 ioc_type="IP",
@@ -397,6 +425,27 @@ class ThreatIntelTools:
                 details={"status": "known_clean_url"},
             )
             return cls._store_if_requested("URL", cleaned_url, res, use_cache)
+
+        try:
+            parsed_host = (urllib.parse.urlparse(cleaned_url).hostname or "").strip().lower()
+        except Exception:
+            parsed_host = ""
+        if parsed_host:
+            watchlist = cls._load_local_lab_watchlist()
+            wl_ips = watchlist.get("ips") if isinstance(watchlist.get("ips"), dict) else {}
+            host_info: Optional[Dict[str, Any]] = None
+            if parsed_host in cls.KNOWN_MALICIOUS_IPS:
+                host_info = dict(cls.KNOWN_MALICIOUS_IPS[parsed_host])
+            elif parsed_host in cls.KNOWN_MALICIOUS_DOMAINS:
+                host_info = dict(cls.KNOWN_MALICIOUS_DOMAINS[parsed_host])
+            elif parsed_host in wl_ips and isinstance(wl_ips[parsed_host], dict):
+                host_info = dict(wl_ips[parsed_host])
+                host_info.setdefault("status", "local_lab_watchlist_match")
+                host_info.setdefault("source", "Local Lab Watchlist (Internal SOC Feed)")
+            if host_info is not None:
+                host_info["inherited_from_host"] = parsed_host
+                res = cls._item_from_catalog("URL", cleaned_url, host_info)
+                return cls._store_if_requested("URL", cleaned_url, res, use_cache)
 
         live_res = cls._query_virustotal_live("URL", cleaned_url)
         if live_res is not None:

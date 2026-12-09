@@ -60,6 +60,7 @@ def extract_win_eventdata_fields(alert_data: Dict[str, Any]) -> Dict[str, Any]:
         "process_name": process_name,
         "command_line": cmd_line,
         "parent_process": parent_process,
+        "parent_command_line": eventdata.get("parentCommandLine") or eventdata.get("ParentCommandLine"),
         "source_ip": source_ip,
         "source_port": source_port,
         "dest_ip": dest_ip,
@@ -67,6 +68,16 @@ def extract_win_eventdata_fields(alert_data: Dict[str, Any]) -> Dict[str, Any]:
         "file_hash": file_hash,
         "user_name": user_name,
         "system_event_id": system_data.get("eventID"),
+        "target_filename": eventdata.get("targetFilename") or eventdata.get("TargetFilename"),
+        "script_block_text": eventdata.get("scriptBlockText") or eventdata.get("ScriptBlockText"),
+        "process_id": eventdata.get("processId") or eventdata.get("ProcessId"),
+        "parent_process_id": eventdata.get("parentProcessId") or eventdata.get("ParentProcessId"),
+        "target_object": eventdata.get("targetObject") or eventdata.get("TargetObject"),
+        "target_image": eventdata.get("targetImage") or eventdata.get("TargetImage"),
+        "granted_access": eventdata.get("grantedAccess") or eventdata.get("GrantedAccess"),
+        "logon_type": eventdata.get("logonType") or eventdata.get("LogonType"),
+        "status": eventdata.get("status") or eventdata.get("Status"),
+        "sub_status": eventdata.get("subStatus") or eventdata.get("SubStatus"),
     }
 
 
@@ -185,6 +196,7 @@ def parse_wazuh_alert_dict(data: Dict[str, Any]) -> WazuhAlert:
         agent=agent_obj,
         full_log=data.get("full_log"),
         data=data.get("data", {}),
+        syscheck=data.get("syscheck") if isinstance(data.get("syscheck"), dict) else None,
     )
 
 
@@ -197,24 +209,36 @@ def convert_wazuh_alert_to_parsed_event(alert: WazuhAlert) -> ParsedEvent:
     process_name = win_fields["process_name"]
     cmd_line = win_fields["command_line"]
     parent_process = win_fields["parent_process"]
+    parent_cmd_line = win_fields.get("parent_command_line")
     source_ip = win_fields["source_ip"]
     dest_ip = win_fields["dest_ip"]
     dest_port = win_fields["dest_port"]
     source_port = win_fields["source_port"]
     file_hash = win_fields["file_hash"]
     user_name = win_fields["user_name"]
+    syscheck_data = alert.syscheck if isinstance(getattr(alert, "syscheck", None), dict) else {}
+    if not syscheck_data and isinstance(generic_data.get("syscheck"), dict):
+        syscheck_data = generic_data.get("syscheck") or {}
+    if not file_hash and syscheck_data:
+        file_hash = syscheck_data.get("sha256_after") or syscheck_data.get("md5_after") or syscheck_data.get("sha1_after")
 
     if not process_path:
         process_path = generic_data.get("program_name") or generic_data.get("command")
     if not process_name and process_path:
         process_name = str(process_path).replace("\\", "/").split("/")[-1]
     if not cmd_line:
-        cmd_line = (
-            generic_data.get("command")
-            or generic_data.get("url")
-            or generic_data.get("request")
-            or alert.full_log
-        )
+        if win_fields.get("script_block_text"):
+            cmd_line = str(win_fields["script_block_text"])
+        elif syscheck_data.get("path"):
+            sc_evt = syscheck_data.get("event") or "modified"
+            cmd_line = f"FIM {sc_evt}: {syscheck_data.get('path')}"
+        else:
+            cmd_line = (
+                generic_data.get("command")
+                or generic_data.get("url")
+                or generic_data.get("request")
+                or alert.full_log
+            )
     if not source_ip:
         source_ip = (
             generic_data.get("srcip")
@@ -279,6 +303,29 @@ def convert_wazuh_alert_to_parsed_event(alert: WazuhAlert) -> ParsedEvent:
         "wazuh_agent_name": alert.agent.name,
         "wazuh_groups": alert.rule.groups,
     }
+    if alert.full_log:
+        raw_attrs["full_log"] = alert.full_log
+    for attr_key, field_key in (
+        ("targetFilename", "target_filename"),
+        ("scriptBlockText", "script_block_text"),
+        ("process_id", "process_id"),
+        ("parent_process_id", "parent_process_id"),
+        ("target_object", "target_object"),
+        ("target_image", "target_image"),
+        ("granted_access", "granted_access"),
+        ("logonType", "logon_type"),
+        ("status", "status"),
+        ("subStatus", "sub_status"),
+    ):
+        if win_fields.get(field_key):
+            raw_attrs[attr_key] = win_fields[field_key]
+    if syscheck_data:
+        if syscheck_data.get("path"):
+            raw_attrs["syscheck_path"] = syscheck_data.get("path")
+        if syscheck_data.get("event"):
+            raw_attrs["syscheck_event"] = syscheck_data.get("event")
+        if syscheck_data.get("sha256_after"):
+            raw_attrs["syscheck_sha256_after"] = syscheck_data.get("sha256_after")
     if alert.rule.mitre and alert.rule.mitre.id:
         raw_attrs["wazuh_mitre_ids"] = alert.rule.mitre.id
     if isinstance(suricata, dict) and suricata.get("signature"):
@@ -301,6 +348,7 @@ def convert_wazuh_alert_to_parsed_event(alert: WazuhAlert) -> ParsedEvent:
         process_path=process_path,
         command_line=cmd_line,
         parent_process=parent_process,
+        parent_command_line=parent_cmd_line,
         source_ip=source_ip,
         source_port=source_port,
         dest_ip=dest_ip,

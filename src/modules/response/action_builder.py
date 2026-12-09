@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from design.modules.response.action_builder import (
@@ -192,16 +193,49 @@ def create_wazuh_active_response(
     return action
 
 
+def _merge_agent_id_hint(kept: RecommendedAction, dropped: RecommendedAction) -> None:
+    """Preserve Wazuh Agent ID reference when merging duplicate or alias actions."""
+    dropped_desc = str(getattr(dropped, "description", "") or "")
+    kept_desc = str(getattr(kept, "description", "") or "")
+    m = re.search(r"Agent ID\s+([A-Za-z0-9_-]+)", dropped_desc, re.IGNORECASE)
+    if not m and str(getattr(dropped, "target", "") or "").lower().startswith("agent-"):
+        agent_tok = str(dropped.target).split("-", 1)[1].strip()
+    else:
+        agent_tok = m.group(1) if m else ""
+    if agent_tok and agent_tok not in kept_desc:
+        kept.description = f"{kept_desc} (Wazuh Agent ID: {agent_tok})".strip()
+
+
 def deduplicate_and_sort_actions(actions: List[RecommendedAction]) -> List[RecommendedAction]:
-    """Deduplicate by `(action_type, target.lower())` keeping lowest priority index, then sort."""
+    """Deduplicate by `(action_type, target.lower())` and alias-merge single-host `ISOLATE_HOST`."""
     dedup_map: Dict[Tuple[ActionType, str], RecommendedAction] = {}
     for act in actions:
         key = (act.action_type, act.target.strip().lower())
-        if key not in dedup_map or act.priority < dedup_map[key].priority:
+        existing = dedup_map.get(key)
+        if existing is None:
             dedup_map[key] = act
+        elif act.priority < existing.priority:
+            _merge_agent_id_hint(act, existing)
+            dedup_map[key] = act
+        else:
+            _merge_agent_id_hint(existing, act)
+
+    deduped = list(dedup_map.values())
+    isolate_hosts = [
+        a for a in deduped
+        if a.action_type == ActionType.ISOLATE_HOST and not a.target.strip().lower().startswith("agent-")
+    ]
+    isolate_agents = [
+        a for a in deduped
+        if a.action_type == ActionType.ISOLATE_HOST and a.target.strip().lower().startswith("agent-")
+    ]
+    if len(isolate_hosts) == 1 and len(isolate_agents) == 1:
+        _merge_agent_id_hint(isolate_hosts[0], isolate_agents[0])
+        agent_drop = isolate_agents[0]
+        deduped = [a for a in deduped if a is not agent_drop]
 
     return sorted(
-        dedup_map.values(),
+        deduped,
         key=lambda a: (a.priority, a.action_type.value, a.target),
     )
 
@@ -405,6 +439,17 @@ def _build_recon_actions(
     return recon_actions
 
 
+def _select_preferred_process(processes: List[str], pb: Any) -> Optional[str]:
+    """Prefer concrete non-critical leaf processes (e.g. powershell.exe) over generic cmd.exe or unknown.exe."""
+    candidates = [p for p in processes if p and p.strip().lower() != "unknown.exe"]
+    if not candidates:
+        return None
+    non_crit = [p for p in candidates if not _is_critical_proc(p, pb)]
+    pool = non_crit or candidates
+    non_cmd = [p for p in pool if p.strip().lower().rsplit("\\", 1)[-1] not in {"cmd.exe", "cmd"}]
+    return non_cmd[0] if non_cmd else pool[0]
+
+
 def _build_malware_actions(
     state: IncidentState,
     hosts: List[str],
@@ -416,11 +461,7 @@ def _build_malware_actions(
 ) -> List[RecommendedAction]:
     actions: List[RecommendedAction] = []
     target_host = hosts[0] if hosts else "WORKSTATION-01"
-    target_proc = (
-        next((p for p in processes if not _is_critical_proc(p, pb)), processes[0])
-        if processes
-        else None
-    )
+    target_proc = _select_preferred_process(processes, pb)
 
     if external_ips and target_proc:
         actions.extend(
@@ -590,7 +631,7 @@ def build_scenario_candidate_actions(
         ransom_fn = getattr(pb, "ransomware_incident_playbook", None) or getattr(pb, "ransomware_playbook")
         ransom_actions = ransom_fn(
             host_name=hosts[0] if hosts else "WORKSTATION-01",
-            process_name=processes[0] if processes else None,
+            process_name=_select_preferred_process(processes, pb),
             c2_ip=external_ips[0] if external_ips else None,
             compromised_user=users[0] if users else None,
         )
@@ -607,6 +648,19 @@ def build_scenario_candidate_actions(
         for act in privesc_actions:
             apply_fn(act)
         actions.extend(privesc_actions)
+
+    if scenario.get("is_brute_force"):
+        attacker_ip = external_ips[0] if external_ips else (source_ips[0] if source_ips else None)
+        bf_actions = pb.brute_force_playbook(
+            host_name=hosts[0] if hosts else "WORKSTATION-01",
+            attacker_ip=attacker_ip,
+            target_user=users[0] if users else None,
+            protocol=str(scenario.get("brute_force_protocol") or "winrm"),
+            compromised_success=False,
+        )
+        for act in bf_actions:
+            apply_fn(act)
+        actions.extend(bf_actions)
 
     if scenario.get("is_malware_or_c2"):
         mal_callable = malware_fn or (
@@ -678,6 +732,7 @@ def build_scenario_candidate_actions(
             scenario.get("is_reconnaissance")
             or scenario.get("is_web_attack")
             or scenario.get("is_privilege_escalation")
+            or scenario.get("is_brute_force")
         ):
             actions.append(wazuh_ar_fn(agent_id=agent_id, command="host-isolate", target_ip=None))
 

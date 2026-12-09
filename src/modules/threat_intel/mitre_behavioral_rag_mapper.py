@@ -149,6 +149,15 @@ def match_behavioral_mitre_ids(evt: ParsedEvent) -> Set[str]:
     ):
         matched.add("T1003.001")
 
+    # 2b. SAM / SYSTEM / SECURITY Registry Hive dumping (T1003.002)
+    if (
+        ("reg" in evt_blob and "save" in evt_blob and any(h in evt_blob for h in ("hklm\\sam", "hklm\\system", "hklm\\security")))
+        or "\\system32\\config\\sam" in evt_blob
+        or any(tok in evt_blob for tok in ("sam.hive", "sam.save", "sam.bak"))
+        or ("esentutl" in evt_blob and "sam" in evt_blob)
+    ):
+        matched.add("T1003.002")
+
     # 3. BITSAdmin tool transfer
     if "bitsadmin" in evt_blob:
         matched.add("T1197")
@@ -478,6 +487,24 @@ def map_deterministic_and_rag_mitre(
                         "mitigations": str(hit.get("mitigations") or ""),
                         "score": round(score_val, 4),
                     })
+
+    if "T1003.002" in techniques and "T1003.001" in techniques:
+        evidence_blob = " ".join(
+            [
+                str(getattr(e, "process_name", "") or "")
+                + " "
+                + str(getattr(e, "command_line", "") or "")
+                + " "
+                + str((getattr(e, "raw_attributes", None) or {}).get("wazuh_rule_description", ""))
+                for e in events
+            ]
+        ).lower()
+        has_lsass_markers = any(
+            tok in evidence_blob
+            for tok in ("lsass", "mimikatz", "sekurlsa", "procdump", "comsvcs", "dumpert", "minidump")
+        )
+        if not has_lsass_markers:
+            techniques.discard("T1003.001")
 
     return {
         "techniques": techniques,

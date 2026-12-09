@@ -128,15 +128,14 @@ def hitl_approval_node(orchestrator: Any, state: IncidentState) -> IncidentState
                             _apply_guard_block(act, safety["warning"])
                             blocked_count += 1
 
-                # Keep invariant phrase expected by IncidentState.get_timing_summary().
                 default_auto_feedback = (
-                    "Tự động phê duyệt & kích hoạt phản ứng SOAR bởi Giám sát An toàn (Automated Safety Policy)"
+                    "Hoàn tất kiểm tra Safety Guard — đóng gói khuyến nghị bàn giao đội SOC (Advisory-Only)"
                 )
                 auto_notes = state.analyst_feedback or default_auto_feedback
                 if configured_mgr is not None:
                     state = configured_mgr.approve_all(
                         state,
-                        analyst_id="soc_analyst_01",
+                        analyst_id="safety_guard_auto",
                         notes=auto_notes,
                     )
                 else:
@@ -148,7 +147,7 @@ def hitl_approval_node(orchestrator: Any, state: IncidentState) -> IncidentState
                 state.analyst_feedback = state.analyst_feedback or default_auto_feedback
                 if blocked_count:
                     logger.warning(
-                        f"[{state.incident_id}] Auto-SOAR Safety Guard đã chặn {blocked_count} hành động nguy hiểm."
+                        f"[{state.incident_id}] Safety Guard đã chặn {blocked_count} hành động nguy hiểm trong gói Advisory."
                     )
             else:
                 state.analyst_approved = True
@@ -166,7 +165,7 @@ def hitl_approval_node(orchestrator: Any, state: IncidentState) -> IncidentState
             action.is_approved = state.analyst_approved if action.require_human_approval else True
 
     if state.analyst_approved:
-        exec_mode = "ADVISORY_ONLY" if auto_approve else "HITL_APPROVED_ADVISORY"
+        exec_mode = "ADVISORY_AUTO_HANDOFF" if auto_approve else "HITL_APPROVED_ADVISORY"
         for action in state.recommended_actions:
             if action.parameters is None:
                 action.parameters = {}
@@ -175,11 +174,16 @@ def hitl_approval_node(orchestrator: Any, state: IncidentState) -> IncidentState
                 action.parameters["execution_status"] = "ADVISORY_ONLY"
                 action.parameters["advisory_only"] = True
                 action.parameters["executed"] = False
-                action.parameters.setdefault("execution_mode", exec_mode)
+                action.parameters["handoff_status"] = "READY_FOR_SOC"
+                action.parameters["human_reviewed"] = bool(not auto_approve)
+                action.parameters["execution_mode"] = exec_mode
 
     if state.analyst_approved:
         new_status = IncidentStatus.CONTAINED
-        msg = f"Chuyên viên thẩm định phương án khuyến nghị: {state.analyst_feedback or 'Đồng ý phương án khuyến nghị (Chờ đội SOC triển khai)'}"
+        if auto_approve:
+            msg = f"Safety Guard đóng gói khuyến nghị bàn giao SOC (Advisory-Only): {state.analyst_feedback or 'Sẵn sàng bàn giao đội SOC'}"
+        else:
+            msg = f"Chuyên viên thẩm định phương án khuyến nghị: {state.analyst_feedback or 'Đồng ý phương án khuyến nghị (Chờ đội SOC triển khai)'}"
     else:
         new_status = IncidentStatus.INVESTIGATING
         msg = f"Chuyên viên từ chối hoặc bảo lưu kế hoạch: {state.analyst_feedback or 'Yêu cầu rà soát bổ sung'}"
@@ -189,7 +193,8 @@ def hitl_approval_node(orchestrator: Any, state: IncidentState) -> IncidentState
         "feedback": state.analyst_feedback,
     }
     if state.analyst_approved:
-        transition_meta["execution_mode"] = "ADVISORY_ONLY" if auto_approve else "HITL_APPROVED_ADVISORY"
+        transition_meta["execution_mode"] = "ADVISORY_AUTO_HANDOFF" if auto_approve else "HITL_APPROVED_ADVISORY"
+        transition_meta["human_reviewed"] = bool(not auto_approve)
         if auto_approve:
             transition_meta["auto_approve"] = True
 

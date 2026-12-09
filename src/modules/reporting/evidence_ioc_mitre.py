@@ -221,7 +221,35 @@ def build_executive_summary(
             "để phòng ngừa gián đoạn dịch vụ hoặc tái cấu hình phương án."
         )
     elif state.analyst_approved is True:
-        action_status_text = "Đã được Chuyên viên SOC thẩm định phương án khuyến nghị (Chờ đội SOC triển khai thủ công trên hạ tầng)."
+        is_auto_handoff = False
+        has_human_review = False
+        for tr in getattr(state, "history", None) or []:
+            meta = getattr(tr, "metadata", None) or {}
+            if isinstance(meta, dict):
+                if meta.get("human_reviewed") is True or (
+                    meta.get("approved_all") is True
+                    and str(meta.get("analyst_id", "")).strip() not in {"", "safety_guard_auto"}
+                ):
+                    has_human_review = True
+                if meta.get("auto_approve") is True or str(meta.get("execution_mode", "")).upper() == "ADVISORY_AUTO_HANDOFF":
+                    is_auto_handoff = True
+        if not has_human_review and any(
+            isinstance(getattr(a, "parameters", None), dict)
+            and (
+                a.parameters.get("execution_mode") == "ADVISORY_AUTO_HANDOFF"
+                or a.parameters.get("human_reviewed") is False
+            )
+            for a in state.recommended_actions
+        ):
+            is_auto_handoff = True
+
+        if is_auto_handoff and not has_human_review:
+            action_status_text = (
+                f"Hệ thống đã hoàn tất kiểm tra an toàn và đóng gói {len(state.recommended_actions)} "
+                "khuyến nghị tham khảo (Advisory-Only) — Chờ chuyên viên SOC thẩm định & triển khai thủ công."
+            )
+        else:
+            action_status_text = "Đã được Chuyên viên SOC thẩm định phương án khuyến nghị (Chờ đội SOC triển khai thủ công trên hạ tầng)."
     elif state.analyst_approved is False:
         action_status_text = "Chuyên viên An ninh đã từ chối hoặc yêu cầu điều chỉnh phương án khuyến nghị."
     elif state.recommended_actions:
