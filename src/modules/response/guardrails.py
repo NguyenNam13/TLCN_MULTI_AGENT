@@ -184,7 +184,8 @@ def collect_observed_grounding_entities(state: IncidentState) -> Dict[str, Any]:
     has_lsass_evidence = (
         "lsass" in raw_evidence_lower
         or "lsass.exe" in allowed_procs
-        or any(m == "T1003" or m.startswith("T1003.") for m in allowed_mitre_ids)
+        or "T1003" in allowed_mitre_ids
+        or "T1003.001" in allowed_mitre_ids
     )
     return {
         "raw_evidence_lower": raw_evidence_lower,

@@ -207,36 +207,74 @@ def build_deep_rca_breakdown(
         )
     )
 
-    # Case 0A: OS Credential Dumping (SAM / LSASS)
+    # Case 0A: OS Credential Dumping (SAM vs LSASS)
     if has_cred_dump:
+        text_no_cat = text.replace("sam/lsass", "")
+        is_lsass_dump = (
+            any(k in text_no_cat for k in ("lsass", "mimikatz", "sekurlsa", "comsvcs.dll", "procdump"))
+            or "T1003.001" in mitre_codes
+        )
+        is_sam_only = (
+            any(k in text_no_cat for k in ("reg save", "hklm\\sam", "hklm\\system", "hklm\\security", "sam dump", "sam.bak", "sam.hive"))
+            or "T1003.002" in mitre_codes
+        ) and not is_lsass_dump
         cmd_snip = f" (`{snap['command_line']}`)" if snap.get("command_line") else ""
-        proximate = f"Tiến trình {proc_hint} trên {host_hint} thực hiện trích xuất dữ liệu xác thực/registry SAM{cmd_snip}."
-        contributing = (
-            "Endpoint chưa bật LSA Protection (RunAsPPL), Credential Guard hoặc chưa hạn chế quyền chạy công cụ sao lưu hive SAM/SYSTEM."
-        )
-        root_cause = (
-            rca_summary
-            if rca_summary and "Chưa có dữ liệu" not in rca_summary
-            else f"Thiếu kiểm soát đặc quyền truy cập registry SAM/LSASS và giám sát {rule_hint} trên {host_hint}."
-        )
-        five_whys = [
-            f"Why 1: Phát hiện {proc_hint} trích xuất thông tin xác thực qua {rule_hint}{cmd_snip}.",
-            "Why 2: Tài khoản/tiến trình tại thời điểm sự cố có quyền truy cập đọc đối tượng nhạy cảm (SAM/LSASS).",
-            "Why 3: Endpoint chưa cưỡng bức LSA Protection (RunAsPPL) hoặc AppLocker chặn công cụ dump.",
-            f"Why 4 (Root Cause): {root_cause}",
-        ]
-        ishikawa = [
-            {
-                "branch": "Quy trình (Process)",
-                "finding": "Thiếu kiểm soát chặt chẽ quyền quản trị cục bộ và truy cập kho thông tin xác thực.",
-                "countermeasure": "Thu hồi đặc quyền cục bộ thừa và xoay vòng mật khẩu ngay sau cảnh báo T1003.",
-            },
-            {
-                "branch": "Công nghệ (Technology)",
-                "finding": "Chưa bật Credential Guard / LSA Protection (RunAsPPL) và chưa chặn hành vi reg save SAM.",
-                "countermeasure": "Kích hoạt RunAsPPL, ASR Credential Stealing rules và cảnh báo Sysmon truy cập SAM/LSASS.",
-            },
-        ]
+        if is_sam_only:
+            proximate = f"Tiến trình {proc_hint} trên {host_hint} thực hiện sao lưu/trích xuất Registry Hive SAM/SYSTEM{cmd_snip}."
+            contributing = (
+                "Endpoint chưa triển khai Windows LAPS / phân tách quyền Local Administrator, chưa bảo vệ Registry ACL/VSS và chưa chặn hành vi chạy reg.exe save hive SAM/SYSTEM."
+            )
+            root_cause = (
+                rca_summary
+                if rca_summary and "Chưa có dữ liệu" not in rca_summary
+                else f"Thiếu kiểm soát đặc quyền quản trị cục bộ (LAPS/Local Admin) và giám sát lệnh reg.exe save SAM/SYSTEM qua {rule_hint} trên {host_hint}."
+            )
+            five_whys = [
+                f"Why 1: Phát hiện {proc_hint} trích xuất Registry Hive SAM/SYSTEM qua {rule_hint}{cmd_snip}.",
+                "Why 2: Tài khoản thực thi có đặc quyền Local Administrator / Backup Operators đọc được hive SAM/SYSTEM.",
+                "Why 3: Endpoint chưa triển khai Windows LAPS và chính sách AppLocker/WDAC hạn chế reg.exe save.",
+                f"Why 4 (Root Cause): {root_cause}",
+            ]
+            ishikawa = [
+                {
+                    "branch": "Quy trình (Process)",
+                    "finding": "Thiếu kiểm soát quyền Local Administrator cục bộ và chưa xoay vòng mật khẩu theo Windows LAPS.",
+                    "countermeasure": "Thu hồi đặc quyền cục bộ thừa, xóa tệp dump và xoay vòng mật khẩu tài khoản cục bộ ngay sau cảnh báo T1003.002.",
+                },
+                {
+                    "branch": "Công nghệ (Technology)",
+                    "finding": "Chưa áp dụng bảo vệ Registry ACL/VSS và chưa chặn hành vi reg save SAM/SYSTEM.",
+                    "countermeasure": "Triển khai Windows LAPS, siết Registry ACL, bảo vệ Volume Shadow Copy (VSS) và giám sát Sysmon Event 1 lệnh reg.exe save.",
+                },
+            ]
+        else:
+            proximate = f"Tiến trình {proc_hint} trên {host_hint} thực hiện trích xuất bộ nhớ tiến trình LSASS/thông tin xác thực{cmd_snip}."
+            contributing = (
+                "Endpoint chưa bật LSA Protection (RunAsPPL), Credential Guard hoặc chưa hạn chế tiến trình mở handle đọc bộ nhớ LSASS."
+            )
+            root_cause = (
+                rca_summary
+                if rca_summary and "Chưa có dữ liệu" not in rca_summary
+                else f"Thiếu bảo vệ bộ nhớ LSASS (RunAsPPL/Credential Guard) và giám sát {rule_hint} trên {host_hint}."
+            )
+            five_whys = [
+                f"Why 1: Phát hiện {proc_hint} trích xuất thông tin xác thực qua {rule_hint}{cmd_snip}.",
+                "Why 2: Tài khoản/tiến trình tại thời điểm sự cố có quyền SeDebugPrivilege truy cập bộ nhớ LSASS.",
+                "Why 3: Endpoint chưa cưỡng bức LSA Protection (RunAsPPL) hoặc ASR rule chặn dump LSASS.",
+                f"Why 4 (Root Cause): {root_cause}",
+            ]
+            ishikawa = [
+                {
+                    "branch": "Quy trình (Process)",
+                    "finding": "Thiếu kiểm soát chặt chẽ quyền quản trị cục bộ và SeDebugPrivilege.",
+                    "countermeasure": "Thu hồi đặc quyền cục bộ thừa và xoay vòng mật khẩu ngay sau cảnh báo T1003.001.",
+                },
+                {
+                    "branch": "Công nghệ (Technology)",
+                    "finding": "Chưa bật Credential Guard / LSA Protection (RunAsPPL) bảo vệ bộ nhớ LSASS.",
+                    "countermeasure": "Kích hoạt RunAsPPL, Credential Guard, ASR Credential Stealing rules và cảnh báo Sysmon Event 10 truy cập LSASS.",
+                },
+            ]
     # Case 0B: Ransomware / Destructive Encryption
     elif has_ransomware:
         proximate = f"Tiến trình {proc_hint} trên {host_hint} thực hiện hành vi mã hóa dữ liệu hoặc xóa bản sao dự phòng ({file_hint})."
@@ -550,7 +588,7 @@ def build_verification_gate(
             else "Chưa có mã kỹ thuật MITRE ATT&CK được xác thực trong báo cáo."
         )
 
-    # Gate 2: Phê duyệt của chuyên viên (HITL Approval)
+    # Gate 2: Thẩm định & Kiểm soát an toàn (HITL / Safety Guard)
     hitl_history_approved = bool(
         state is not None
         and any(
@@ -558,58 +596,104 @@ def build_verification_gate(
             for h in (state.history or [])
         )
     )
+    is_advisory_handoff = (
+        bool(actions)
+        and not pending_actions
+        and not executed_actions
+        and not rolled_back_actions
+        and not rejected_actions
+        and any(
+            isinstance(getattr(a, "parameters", None), dict)
+            and (
+                a.parameters.get("advisory_only") is True
+                or str(a.parameters.get("execution_status", "")).strip().upper() == "ADVISORY_ONLY"
+            )
+            for a in actions
+        )
+    )
+    has_human_review = bool(
+        state is not None
+        and any(
+            isinstance(getattr(h, "metadata", None), dict)
+            and (
+                h.metadata.get("human_reviewed") is True
+                or (
+                    h.metadata.get("approved_all") is True
+                    and str(h.metadata.get("analyst_id", "")).strip() not in {"", "safety_guard_auto"}
+                )
+            )
+            for h in (state.history or [])
+        )
+    )
     if state is not None:
         if state.analyst_approved is False:
             gate2_checked = False
-            gate2_detail = "Chuyên viên SOC đã từ chối hoặc yêu cầu điều chỉnh kế hoạch phản ứng."
+            gate2_detail = "Chuyên viên SOC đã từ chối hoặc yêu cầu điều chỉnh kế hoạch khuyến nghị."
         elif pending_actions:
             gate2_checked = False
-            gate2_detail = f"Còn {len(pending_actions)} hành động đang chờ chuyên viên phê duyệt HITL."
+            gate2_detail = f"Còn {len(pending_actions)} khuyến nghị đang chờ chuyên viên thẩm định HITL."
         elif (state.analyst_approved is True or hitl_history_approved) and (
             not actions or any(a.is_approved is True for a in actions)
         ):
             gate2_checked = True
             approved_cnt = sum(1 for a in actions if a.is_approved is True)
-            gate2_detail = (
-                f"Đã ghi nhận phê duyệt HITL cho {approved_cnt}/{len(actions)} hành động ứng phó."
-                if actions
-                else "Đã ghi nhận xác nhận HITL từ chuyên viên SOC."
-            )
+            if is_advisory_handoff and not has_human_review:
+                gate2_detail = (
+                    f"Safety Guard đã kiểm tra an toàn & đóng gói {approved_cnt}/{len(actions)} "
+                    "khuyến nghị bàn giao SOC (Advisory-Only)."
+                )
+            else:
+                gate2_detail = (
+                    f"Đã ghi nhận thẩm định HITL cho {approved_cnt}/{len(actions)} khuyến nghị."
+                    if actions
+                    else "Đã ghi nhận xác nhận HITL từ chuyên viên SOC."
+                )
         else:
             gate2_checked = False
-            gate2_detail = "Chưa ghi nhận xác nhận phê duyệt HITL từ chuyên viên SOC."
+            gate2_detail = "Chưa ghi nhận xác nhận thẩm định HITL từ chuyên viên SOC."
     else:
         if actions and all(a.is_approved is True for a in actions) and not rolled_back_actions:
             gate2_checked = True
-            gate2_detail = f"Tất cả {len(actions)} hành động trong kế hoạch đều có trạng thái Đã duyệt."
+            gate2_detail = f"Tất cả {len(actions)} khuyến nghị trong kế hoạch đã qua kiểm tra an toàn."
         elif pending_actions:
             gate2_checked = False
-            gate2_detail = f"Còn {len(pending_actions)} hành động chưa được phê duyệt (Chờ duyệt)."
+            gate2_detail = f"Còn {len(pending_actions)} khuyến nghị chưa được thẩm định (Chờ duyệt)."
         elif rolled_back_actions or rejected_actions:
             gate2_checked = False
-            gate2_detail = "Kế hoạch có hành động bị từ chối hoặc đã hoàn tác."
+            gate2_detail = "Kế hoạch có khuyến nghị bị từ chối hoặc đã thu hồi."
         else:
             gate2_checked = False
-            gate2_detail = "Chưa có bằng chứng phê duyệt HITL trong dữ liệu báo cáo."
+            gate2_detail = "Chưa có bằng chứng thẩm định HITL trong dữ liệu báo cáo."
 
-    # Gate 3: Thực thi hành động ngăn chặn (Containment Execution)
+    # Gate 3: Đóng gói Khuyến nghị (Advisory-Only) hoặc Thực thi ngăn chặn
+    gate3_label = (
+        "Đóng gói Khuyến nghị & Kịch bản SOC Handoff (Advisory-Only)"
+        if is_advisory_handoff
+        else "Thực thi hành động ngăn chặn (Containment Execution)"
+    )
     if is_benign and not actions:
         gate3_checked = False
         gate3_detail = "Không áp dụng biện pháp cô lập (sự kiện được phân loại Benign / False Positive)."
     elif executed_actions and not pending_actions:
         gate3_checked = True
         gate3_detail = f"Đã hoàn tất thực thi {len(executed_actions)}/{len(actions)} hành động ứng phó."
+    elif is_advisory_handoff:
+        gate3_checked = True
+        gate3_detail = (
+            f"Đã đóng gói {len(actions)}/{len(actions)} khuyến nghị & kịch bản tham khảo "
+            "(Advisory-Only — Bàn giao đội SOC triển khai thủ công trên hạ tầng)."
+        )
     elif pending_actions:
         gate3_checked = False
         top_act = pending_actions[0]
         top_type = top_act.action_type.value if hasattr(top_act.action_type, "value") else str(top_act.action_type)
         gate3_detail = (
-            f"Chưa hoàn tất thực thi: còn {len(pending_actions)} hành động đang chờ duyệt/chưa chạy "
+            f"Chưa hoàn tất: còn {len(pending_actions)} hành động đang chờ duyệt/chưa xử lý "
             f"(ưu tiên `{top_type}` trên `{top_act.target}`)."
         )
     elif rolled_back_actions:
         gate3_checked = False
-        gate3_detail = f"Đã hoàn tác {len(rolled_back_actions)} hành động; chưa duy trì trạng thái cô lập."
+        gate3_detail = f"Đã thu hồi/hoàn tác {len(rolled_back_actions)} đề xuất; chưa duy trì trạng thái cô lập."
     elif actions:
         gate3_checked = False
         top_act = actions[0]
@@ -642,10 +726,15 @@ def build_verification_gate(
         gate4_detail = "Đã ghi nhận xác minh khôi phục/kiểm tra hậu xử lý trong IncidentState."
     else:
         gate4_checked = False
-        gate4_detail = _build_gate4_pending_detail(
+        pending_g4 = _build_gate4_pending_detail(
             str(report.attack_type or ""),
             snap,
             is_benign,
+        )
+        gate4_detail = (
+            f"[Ngoài phạm vi tự động — Bàn giao SOC] {pending_g4}"
+            if is_advisory_handoff
+            else pending_g4
         )
 
     return [
@@ -655,12 +744,12 @@ def build_verification_gate(
             detail=gate1_detail,
         ),
         VerificationGateItem(
-            label="Phê duyệt kiểm soát con người (HITL Approval)",
+            label="Thẩm định & Kiểm soát an toàn (HITL / Safety Guard)",
             checked=gate2_checked,
             detail=gate2_detail,
         ),
         VerificationGateItem(
-            label="Thực thi hành động ngăn chặn (Containment Execution)",
+            label=gate3_label,
             checked=gate3_checked,
             detail=gate3_detail,
         ),
@@ -677,11 +766,20 @@ def summarize_verification_gate(items: List[VerificationGateItem]) -> Dict[str, 
     total = len(items)
     passed = sum(1 for item in items if item.checked)
     failed = total - passed
+    is_adv = (
+        total >= 4
+        and items[0].checked
+        and items[1].checked
+        and items[2].checked
+        and not items[3].checked
+        and "Bàn giao SOC" in (items[3].detail or "")
+    )
     return format_verification_gate_labels(
         verified=(total > 0 and failed == 0),
         checked_count=total,
         passed_count=passed,
         failed_count=failed,
+        advisory_only=is_adv,
     )
 
 
@@ -764,14 +862,33 @@ def build_capa_plan(
         or any(m.startswith("T1003") for m in mitre_codes)
         or any(k in text for k in ("reg save", "hklm\\sam", "hklm\\system", "sam dump", "mimikatz", "lsass"))
     ):
-        add_item(
-            item_desc="Bật LSA Protection (RunAsPPL), Credential Guard và hạn chế quyền thực thi reg.exe/truy cập hive SAM/SYSTEM trên endpoint",
-            category="Xác thực & Endpoint",
-            priority="P1",
-            raci="R: Endpoint Eng | A: CISO | C: SecOps | I: IT Ops",
-            timeline="1 tuần",
-            kpi="100% endpoint trọng yếu bật RunAsPPL và giám sát truy cập SAM/LSASS",
+        text_no_cat = text.replace("sam/lsass", "")
+        is_lsass_dump = (
+            any(k in text_no_cat for k in ("lsass", "mimikatz", "sekurlsa", "comsvcs.dll", "procdump"))
+            or "T1003.001" in mitre_codes
         )
+        is_sam_only = (
+            any(k in text_no_cat for k in ("reg save", "hklm\\sam", "hklm\\system", "hklm\\security", "sam dump", "sam.bak", "sam.hive"))
+            or "T1003.002" in mitre_codes
+        ) and not is_lsass_dump
+        if is_sam_only:
+            add_item(
+                item_desc="Triển khai Windows LAPS, giới hạn quyền Local Administrator, siết Registry ACL/VSS và giám sát lệnh reg.exe save truy cập hive SAM/SYSTEM trên endpoint",
+                category="Xác thực & Endpoint",
+                priority="P1",
+                raci="R: Endpoint Eng | A: CISO | C: SecOps | I: IT Ops",
+                timeline="1 tuần",
+                kpi="100% endpoint triển khai Windows LAPS, thu hồi Local Admin thừa và giám sát reg.exe save SAM/SYSTEM",
+            )
+        else:
+            add_item(
+                item_desc="Bật LSA Protection (RunAsPPL), Credential Guard và giám sát tiến trình mở handle truy cập bộ nhớ lsass.exe trên endpoint",
+                category="Xác thực & Endpoint",
+                priority="P1",
+                raci="R: Endpoint Eng | A: CISO | C: SecOps | I: IT Ops",
+                timeline="1 tuần",
+                kpi="100% endpoint trọng yếu bật RunAsPPL và giám sát Sysmon Event 10 truy cập LSASS",
+            )
 
     if (
         "ransomware" in atype_lower

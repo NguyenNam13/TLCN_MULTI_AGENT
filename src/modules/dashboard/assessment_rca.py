@@ -486,8 +486,16 @@ def render_incident_assessment_view(state: IncidentState) -> None:
 
         if gate_items and all(item["checked"] for item in gate_items):
             st.success("🟢 ĐÃ ĐẠT TẤT CẢ CÁC CỔNG KIỂM ĐỊNH AN TOÀN")
+        elif (
+            len(gate_items) >= 4
+            and gate_items[0]["checked"]
+            and gate_items[1]["checked"]
+            and gate_items[2]["checked"]
+            and "Bàn giao SOC" in str(gate_items[3].get("detail") or "")
+        ):
+            st.success("🟢 ĐẠT CHUẨN ADVISORY-ONLY (3/3 CỔNG HỆ THỐNG) — Đã đóng gói bàn giao đội SOC kiểm chứng thực địa (Gate 4)")
         else:
-            st.warning("🟡 CHƯA ĐẠT ĐỦ TIÊU CHUẨN GO-LIVE — Vui lòng hoàn tất các bước kiểm định còn thiếu bên trên.")
+            st.warning("🟡 CHƯA ĐẠT ĐỦ TIÊU CHUẨN — Vui lòng hoàn tất các bước kiểm định còn thiếu bên trên.")
 
 
 __all__ = [

@@ -5,8 +5,12 @@ run_live_soc.py
 Thin CLI launcher delegating live SOC health checks and service startup to `src.logic.live_soc_flow`.
 """
 
+import os
 import sys
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 if str(PROJECT_ROOT) not in sys.path:

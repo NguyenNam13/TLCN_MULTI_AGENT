@@ -67,6 +67,8 @@ def format_verification_gate_labels(
     checked_count: int = 0,
     passed_count: int = 0,
     failed_count: int = 0,
+    *,
+    advisory_only: bool = False,
 ) -> Dict[str, str]:
     """Return standardized badges and descriptions for the containment verification gate."""
     if verified:
@@ -74,6 +76,14 @@ def format_verification_gate_labels(
             "badge": "✅ ĐÃ XÁC MINH NGĂN CHẶN (CONTAINMENT VERIFIED)",
             "summary": (
                 f"Đã kiểm tra {checked_count} hạng mục ứng phó: {passed_count} đạt, {failed_count} lỗi."
+            ),
+        }
+    if advisory_only:
+        return {
+            "badge": "✅ ADVISORY READY (3/3 CỔNG HỆ THỐNG ĐẠT — BÀN GIAO SOC)",
+            "summary": (
+                f"Hệ thống đã hoàn tất {passed_count}/3 cổng phát hiện, thẩm định & đóng gói kịch bản; "
+                "Gate 4 bàn giao đội SOC xác minh thực địa."
             ),
         }
     return {

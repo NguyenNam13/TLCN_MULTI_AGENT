@@ -196,8 +196,8 @@ def build_html_summary(
         hitl_banner = (
             f'<div style="margin:0 0 16px 0;padding:10px 14px;background:{sev_bg};'
             f'border-left:4px solid {sev_fg};border-radius:6px;font-size:13px;color:{pal["text_dark"]};">'
-            f'<strong>Yêu cầu phê duyệt HITL:</strong> Hiện có <strong>{_esc(action_required_count)}</strong> '
-            f'hành động đang chờ xác nhận trên SOC Dashboard.</div>'
+            f'<strong>Cần SOC rà soát (Advisory Handoff):</strong> Hiện có <strong>{_esc(action_required_count)}</strong> '
+            f'hành động khuyến nghị đang chờ chuyên viên SOC xác nhận/thực thi thủ công trên Dashboard.</div>'
         )
 
     trigger_card_html = _build_trigger_card_html(trigger_evidence, pal, sev_fg, sev_bg)
@@ -300,7 +300,11 @@ def build_plain_text_summary(
         f"Phân tích    : {status_display}",
         f"Thời điểm    : {created_ict}",
         f"Phân tích SLA: {sla_summary or 'Đang theo dõi'}",
-        f"HITL chờ     : {action_required_count} hành động",
+        (
+            f"Khuyến nghị  : {len(actions)} hành động (Chờ SOC thực thi thủ công; {action_required_count} mục cần rà soát HITL)"
+            if actions
+            else "Khuyến nghị  : 0 hành động"
+        ),
     ]
     if isinstance(trigger_evidence, Mapping):
         trig_lines: list[str] = []

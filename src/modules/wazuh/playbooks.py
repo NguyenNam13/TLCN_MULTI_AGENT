@@ -26,7 +26,13 @@ class ResponsePlaybooks:
         """Strip shell metacharacters and whitespace from a target identifier."""
         if not target:
             return ""
-        cleaned = re.split(r"[;\s|&`$<>'\"\\]", str(target).strip())[0]
+        raw = str(target).strip()
+        if not is_ip and "\\" in raw:
+            # Keep username after DOMAIN\user or HOST\user instead of truncating to host.
+            tail = raw.rsplit("\\", 1)[-1].strip()
+            if tail:
+                raw = tail
+        cleaned = re.split(r"[;\s|&`$<>'\"\\]", raw)[0]
         if is_ip:
             return re.sub(r"[^\w\.\:\/]", "", cleaned)
         return re.sub(r"[^\w\.\-\@\:]", "", cleaned)
@@ -117,11 +123,21 @@ class ResponsePlaybooks:
 
         elif action_type == ActionType.BLOCK_IP:
             ps_script = (
-                f"New-NetFirewallRule -DisplayName 'Block_{target}' "
+                f"New-NetFirewallRule -DisplayName 'Block_{target}_Out' "
+                f"-Direction Outbound -Action Block -RemoteAddress {target}; "
+                f"New-NetFirewallRule -DisplayName 'Block_{target}_In' "
                 f"-Direction Inbound -Action Block -RemoteAddress {target}"
             )
-            rollback_script = f"Remove-NetFirewallRule -DisplayName 'Block_{target}'"
-            bash_script = f"iptables -I INPUT -s {target} -j DROP; iptables -I FORWARD -s {target} -j DROP"
+            rollback_script = (
+                f"Remove-NetFirewallRule -DisplayName 'Block_{target}_Out' -ErrorAction SilentlyContinue; "
+                f"Remove-NetFirewallRule -DisplayName 'Block_{target}_In' -ErrorAction SilentlyContinue"
+            )
+            bash_script = (
+                f"iptables -I INPUT -s {target} -j DROP; "
+                f"iptables -I OUTPUT -d {target} -j DROP; "
+                f"iptables -I FORWARD -s {target} -j DROP; "
+                f"iptables -I FORWARD -d {target} -j DROP"
+            )
             wazuh_ar = {"command": "firewall-drop", "target": target}
 
         elif action_type == ActionType.KILL_PROCESS:
@@ -151,15 +167,20 @@ class ResponsePlaybooks:
                 wazuh_ar = {"command": "kill-process", "target": target}
 
         elif action_type == ActionType.REVOKE_USER:
-            ps_script = f"Revoke-AzureADUserAllRefreshToken -ObjectId '{target}'"
+            ps_script = (
+                f"quser | Select-String -Pattern '{target}'; "
+                f"# Workgroup local session sign-off: logoff <SESSION_ID> "
+                f"(AD/Entra only: Revoke-AzureADUserAllRefreshToken -ObjectId '{target}')"
+            )
             bash_script = f"pkill -u '{target}'"
 
         elif action_type == ActionType.RESET_PASSWORD:
             ps_script = (
-                f"Set-ADUser -Identity '{target}' -ChangePasswordAtLogon $true; "
-                f"Disable-ADAccount -Identity '{target}'"
+                f"# Workgroup local account rotation & lock (run manually by SOC): "
+                f"net user '{target}' * ; net user '{target}' /active:no "
+                f"(AD only: Set-ADUser -Identity '{target}' -ChangePasswordAtLogon $true)"
             )
-            rollback_script = f"Enable-ADAccount -Identity '{target}'"
+            rollback_script = f"net user '{target}' /active:yes"
 
         elif action_type == ActionType.PATCH_SYSTEM:
             ps_script = "Install-WindowsUpdate -AcceptAll -AutoReboot:$false"
@@ -464,20 +485,100 @@ class ResponsePlaybooks:
                 )
             )
 
-        actions.append(
-            cls._make_action(
-                "ACT-RANSOM-RECOVER",
-                ActionType.PATCH_SYSTEM,
-                host_name,
-                format_playbook_action_description("ransomware", "patch", target=host_name),
-                3,
-                False,
-                IncidentPhase.RECOVERY,
-            )
-        )
         return actions
 
     ransomware_incident_playbook = ransomware_playbook
+
+    @classmethod
+    def brute_force_playbook(
+        cls,
+        host_name: str,
+        attacker_ip: Optional[str] = None,
+        target_user: Optional[str] = None,
+        protocol: str = "winrm",
+        compromised_success: bool = False,
+    ) -> List[RecommendedAction]:
+        """Generate Workgroup-safe Advisory-Only actions for network authentication brute-force."""
+        actions: List[RecommendedAction] = []
+        clean_user = cls._sanitize_target(target_user or "soc_staff")
+        proto_low = str(protocol or "winrm").strip().lower()
+        port_hint = {
+            "winrm": "WinRM (5985/5986)",
+            "smb": "SMB (445)",
+            "rdp": "RDP (3389)",
+            "ssh": "SSH (22)",
+        }.get(proto_low, "WinRM/SMB (5985/445)")
+
+        if attacker_ip:
+            actions.append(
+                cls._make_action(
+                    "ACT-BF-BLOCK",
+                    ActionType.BLOCK_IP,
+                    attacker_ip,
+                    format_playbook_action_description("brute_force", "block", target=attacker_ip),
+                    1,
+                    True,
+                    IncidentPhase.CONTAINMENT,
+                )
+            )
+
+        harden_desc = (
+            f"[Advisory — Brute-Force] Kiểm tra nhật ký đăng nhập thành công (Event 4624) của tài khoản '{clean_user}' "
+            f"từ '{attacker_ip or 'nguồn ngoài'}', rà soát Account Lockout Policy và giới hạn {port_hint} chỉ cho mạng nội bộ trên '{host_name}'."
+        )
+        fw_check = (
+            "Set-NetFirewallRule -DisplayGroup 'Windows Remote Management' -RemoteAddress LocalSubnet"
+            if proto_low == "winrm"
+            else (
+                "Set-NetFirewallRule -DisplayGroup 'File and Printer Sharing' -RemoteAddress LocalSubnet"
+                if proto_low == "smb"
+                else "Get-NetFirewallRule -Enabled True -Direction Inbound | Select-Object DisplayName,LocalPort"
+            )
+        )
+        harden_bundle = ActionScriptBundle(
+            action_id="ACT-BF-HARDEN",
+            phase=IncidentPhase.ERADICATION,
+            target=cls._sanitize_target(host_name),
+            powershell_script=(
+                "Get-WinEvent -FilterHashtable @{LogName='Security'; ID=4624,4625} -MaxEvents 25 | "
+                "Format-Table TimeCreated,Id,Message -AutoSize; net accounts; "
+                f"{fw_check}"
+            ),
+            bash_script=(
+                f"# Perimeter Router / Firewall Advisory: block untrusted external access to {port_hint} targeting {host_name}"
+            ),
+            rollback_script=None,
+            instructions=(
+                f"Khuyến nghị Advisory-Only cho Brute-Force {port_hint} trên '{host_name}' (Workgroup-safe). "
+                "Không tự động cô lập host hay khóa tài khoản khi chưa xác nhận đăng nhập thành công (Event 4624)."
+            ),
+        )
+        actions.append(
+            RecommendedAction(
+                action_id="ACT-BF-HARDEN",
+                action_type=ActionType.PATCH_SYSTEM,
+                target=host_name,
+                description=harden_desc,
+                priority=2,
+                require_human_approval=False,
+                phase=IncidentPhase.ERADICATION,
+                script_bundle=harden_bundle,
+            )
+        )
+
+        if compromised_success and target_user:
+            actions.append(
+                cls._make_action(
+                    "ACT-BF-REVOKE",
+                    ActionType.REVOKE_USER,
+                    clean_user,
+                    format_playbook_action_description("phishing", "revoke", target=clean_user),
+                    1,
+                    False,
+                    IncidentPhase.CONTAINMENT,
+                )
+            )
+        return actions
 
     @classmethod
     def get_playbook_for_category(

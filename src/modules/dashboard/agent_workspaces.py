@@ -448,17 +448,44 @@ def render_agent_05_response_view(
                     unsafe_allow_html=True,
                 )
 
-            scripts_ref: List[str] = []
+            has_any_scripts = False
+            script_blocks: List[Tuple[str, str, Optional[str], Optional[str], Optional[str], str]] = []
             for idx, act in enumerate(actions, start=1):
                 bundle = getattr(act, "script_bundle", None)
-                if bundle is not None:
-                    cmd = getattr(bundle, "execute_script", None) or getattr(bundle, "command", None)
-                    if cmd:
-                        scripts_ref.append(f"#{idx} ({extract_action_type_str(act)}): {cmd}")
-            if scripts_ref:
-                with st.expander("Lệnh / Quy trình tham khảo thủ công", expanded=False):
-                    for line in scripts_ref:
-                        st.code(line, language="bash")
+                if bundle is None:
+                    continue
+                ps_cmd = getattr(bundle, "powershell_script", None) or getattr(bundle, "execute_script", None)
+                bash_cmd = getattr(bundle, "bash_script", None) or getattr(bundle, "command", None)
+                rb_cmd = getattr(bundle, "rollback_script", None)
+                instr = str(getattr(bundle, "instructions", "") or "").strip()
+                if ps_cmd or bash_cmd or rb_cmd or instr:
+                    has_any_scripts = True
+                    script_blocks.append(
+                        (
+                            f"#{idx} ({extract_action_type_str(act)} -> {getattr(act, 'target', 'N/A')})",
+                            instr,
+                            ps_cmd,
+                            bash_cmd,
+                            rb_cmd,
+                            str(getattr(bundle, "bundle_id", "") or ""),
+                        )
+                    )
+            if has_any_scripts:
+                with st.expander("Lệnh / Quy trình tham khảo thủ công (SOC Handoff — Không tự động thực thi)", expanded=False):
+                    for title_lbl, instr, ps_cmd, bash_cmd, rb_cmd, b_id in script_blocks:
+                        header_suffix = f" | `{b_id}`" if b_id else ""
+                        st.markdown(f"**{html.escape(title_lbl)}**{header_suffix}")
+                        if instr:
+                            st.caption(instr)
+                        if ps_cmd:
+                            st.caption("Windows PowerShell (Tham khảo):")
+                            st.code(ps_cmd, language="powershell")
+                        if bash_cmd:
+                            st.caption("Linux / Router Firewall (Tham khảo):")
+                            st.code(bash_cmd, language="bash")
+                        if rb_cmd:
+                            st.caption("Rollback tham khảo (nếu SOC đã triển khai thủ công):")
+                            st.code(rb_cmd, language="powershell")
 
         _render_agent_rag_evidence("05_response", state)
     except Exception:

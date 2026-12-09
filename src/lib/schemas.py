@@ -113,6 +113,7 @@ class WazuhAlert(BaseModel):
     agent: WazuhAgentInfo = Field(..., description="Thông tin Agent nguồn")
     full_log: Optional[str] = Field(None, description="Dòng log thô ban đầu")
     data: Dict[str, Any] = Field(default_factory=dict, description="Dữ liệu chi tiết đã giải mã (Win/Sysmon/Zeek)")
+    syscheck: Optional[Dict[str, Any]] = Field(default=None, description="Dữ liệu FIM syscheck từ Wazuh")
 
 
 # =====================================================================

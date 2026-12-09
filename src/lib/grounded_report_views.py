@@ -363,8 +363,11 @@ def extract_grounded_impact(state: Any) -> Dict[str, Any]:
     has_exec_or_persist = any(e.process_name or e.file_hash for e in state.parsed_events) or any(
         t in mitres for t in ("T1059", "T1053", "T1105")
     )
+    has_ransomware = any(t in mitres for t in ("T1486", "T1490")) or "ransomware" in corpus
     isolated = any(
-        str(getattr(a.action_type, "value", a.action_type)) == "ISOLATE_HOST" and a.is_approved is True
+        str(getattr(a.action_type, "value", a.action_type)) == "ISOLATE_HOST"
+        and str((getattr(a, "parameters", None) or {}).get("execution_status") or "").upper() == "EXECUTED"
+        and not bool((getattr(a, "parameters", None) or {}).get("advisory_only", False))
         for a in state.recommended_actions
     )
 
@@ -378,17 +381,25 @@ def extract_grounded_impact(state: Any) -> Dict[str, Any]:
         if (has_cred_or_exfil or has_c2)
         else "Chưa ghi nhận bằng chứng trích xuất hoặc rò rỉ dữ liệu ra ngoài."
     )
-    i_level = "TRUNG BÌNH" if has_exec_or_persist else "THẤP"
+    i_level = "CAO" if has_ransomware else ("TRUNG BÌNH" if has_exec_or_persist else "THẤP")
     i_text = (
-        "Phát hiện tiến trình hoặc tạo tệp thực thi đáng ngờ trên endpoint cần kiểm tra toàn vẹn."
-        if has_exec_or_persist
-        else "Chưa ghi nhận dấu hiệu sửa đổi tệp hệ thống hoặc thiết lập persistence."
+        "Ghi nhận hành vi mã hóa/thay đổi tệp hàng loạt hoặc phá hủy bản sao lưu trên endpoint."
+        if has_ransomware
+        else (
+            "Phát hiện tiến trình hoặc tạo tệp thực thi đáng ngờ trên endpoint cần kiểm tra toàn vẹn."
+            if has_exec_or_persist
+            else "Chưa ghi nhận dấu hiệu sửa đổi tệp hệ thống hoặc thiết lập persistence."
+        )
     )
-    a_level = "TRUNG BÌNH" if isolated else "THẤP"
+    a_level = "CAO" if has_ransomware else ("TRUNG BÌNH" if isolated else "THẤP")
     a_text = (
-        "Máy trạm đã được phê duyệt cô lập để xử lý sự cố."
+        "Máy trạm đã được thực thi cô lập để xử lý sự cố."
         if isolated
-        else "Chưa thực thi cô lập máy trạm; dịch vụ hiện chưa bị ngắt bởi hành động phản ứng."
+        else (
+            "Phát hiện dấu hiệu mã hóa dữ liệu/vô hiệu hóa khôi phục (T1486/T1490) đe dọa tính sẵn sàng dữ liệu."
+            if has_ransomware
+            else "Chưa thực thi cô lập máy trạm (chế độ Advisory-Only); dịch vụ hiện chưa bị ngắt bởi hành động phản ứng."
+        )
     )
     compliance_note = (
         "Phát hiện chỉ dấu liên quan đến tài khoản/thông tin xác thực — cần rà soát khả năng lộ lọt dữ liệu cá nhân (PII) để xem xét nghĩa vụ báo cáo A05 theo Nghị định 13/2023/NĐ-CP."
@@ -466,15 +477,15 @@ def extract_grounded_verification_gate(state: Any) -> List[Dict[str, Any]]:
             ),
         },
         {
-            "label": "Phê duyệt Hành động Ngăn chặn (HITL Gate)",
+            "label": "Thẩm định & Kiểm soát An toàn (HITL / Advisory Gate)",
             "checked": is_fp or (bool(actions) and all_hitl_approved and not has_rejected),
             "detail": (
                 "Không cần hành động ngăn chặn."
                 if is_fp
                 else (
-                    "Toàn bộ hành động yêu cầu duyệt đã được phê duyệt."
+                    "Gói khuyến nghị đã qua kiểm soát an toàn — sẵn sàng bàn giao SOC thực thi thủ công."
                     if all_hitl_approved
-                    else "Còn hành động đang chờ phê duyệt hoặc bị từ chối."
+                    else "Còn hành động khuyến nghị đang chờ SOC rà soát hoặc đã bị thu hồi."
                 )
             ),
         },

@@ -13,7 +13,11 @@ from src.lib.config import get_project_root
 from src.lib.event_mitre_utils import safe_int
 from src.lib.schemas import ParsedEvent, SeverityLevel
 
-from .fast_routing_and_guard import build_event_search_blob, is_routine_wazuh_benign_event
+from .fast_routing_and_guard import (
+    build_event_search_blob,
+    is_known_operational_benign_event,
+    is_routine_wazuh_benign_event,
+)
 
 logger = logging.getLogger("TriageAgent")
 
@@ -136,8 +140,12 @@ def _score_event_signatures(
         fast_triage_max_level=fast_triage_max_level,
         enable_security_guard=enable_security_guard,
         tools=tools,
+    ) or is_known_operational_benign_event(
+        evt,
+        enable_security_guard=enable_security_guard,
+        tools=tools,
     ):
-        return 0.0, level, True, [f"Quy tắc đăng nhập/hoạt động thường nhật {rule_id} (Level {level})"]
+        return 0.0, level, True, [f"Quy tắc vận hành/thường nhật {rule_id} (Level {level})"]
 
     cmd = (evt.command_line or "").lower()
     decoded_cmd = str(raw_attrs.get("decoded_command") or "").lower()
@@ -186,6 +194,12 @@ def _score_event_signatures(
     ):
         score += 45.0
         triggers.append("Phát hiện dấu hiệu trích xuất bộ nhớ LSASS (Credential Dumping)")
+
+    if any(k in search_blob for k in ("hklm\\sam", "hklm\\system", "hklm\\security", "sam.hive", "sam.bak")) or (
+        "reg" in search_blob and "save" in search_blob and "sam" in search_blob
+    ):
+        score += 45.0
+        triggers.append("Phát hiện dấu hiệu trích xuất Registry Hive SAM/SYSTEM (T1003.002)")
 
     if any(k in search_blob for k in ("promptforcredential", "promptforcreds", "creduiprompt", "wincredui.dll", "credui.dll")):
         score += 45.0
@@ -351,6 +365,18 @@ def evaluate_heuristic(
 
     is_incident = normalized_score >= 30.0
     confidence = min(0.98, 0.75 + (normalized_score / 400.0))
+    if not triggers and not is_incident:
+        return {
+            "model": "Model-A-Heuristic",
+            "is_incident": False,
+            "abstain": True,
+            "confidence_score": 0.30,
+            "severity": SeverityLevel.LOW,
+            "score": normalized_score,
+            "anomaly_score": normalized_score,
+            "reasons": [],
+            "rationale": f"Cảnh báo mức vận hành (Max Rule Level: {max_rule_level}), không khớp chữ ký tấn công (Model A bỏ phiếu trắng / abstain).",
+        }
 
     return {
         "model": "Model-A-Heuristic",

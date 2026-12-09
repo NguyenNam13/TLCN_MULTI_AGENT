@@ -216,6 +216,22 @@ def classify_attack_scenario(
     mitre_techniques.update(
         m.lower() for m in extract_event_mitre_ids(state.parsed_events, keys=("wazuh_mitre_ids",))
     )
+    event_rule_ids = {
+        str((e.raw_attributes or {}).get("wazuh_rule_id") or "").strip()
+        for e in state.parsed_events
+    }
+    event_groups = {
+        str(g).strip().lower()
+        for e in state.parsed_events
+        for g in ((e.raw_attributes or {}).get("wazuh_groups") or [])
+        if g
+    }
+    event_ids = {str(e.event_id or "").lower() for e in state.parsed_events}
+    event_descs = " ".join(
+        str((e.raw_attributes or {}).get("wazuh_rule_description") or "").lower()
+        for e in state.parsed_events
+    )
+    all_auth_text = f"{combined_text} {event_descs} {cmd_lines_text}"
 
     has_web_service = any(
         w in combined_text
@@ -257,7 +273,66 @@ def classify_attack_scenario(
         is_web_attack or is_reconnaissance or is_ransomware or is_privilege_escalation
     )
 
-    if is_specialized_scenario:
+    has_brute_force_signal = (
+        any(
+            kw in all_auth_text
+            for kw in (
+                "brute force",
+                "brute-force",
+                "bruteforce",
+                "password spraying",
+                "multiple failed",
+                "failed logins",
+                "failed logon",
+                "failed password",
+            )
+        )
+        or "t1110" in mitre_techniques
+        or bool(event_rule_ids & {"60122", "60204", "60105"})
+        or bool(event_groups & {"authentication_failed", "authentication_failures"})
+        or any("4625" in eid for eid in event_ids)
+    )
+    has_auth_success = (
+        bool(event_groups & {"authentication_success"})
+        or any("4624" in eid for eid in event_ids)
+        or "logon success" in all_auth_text
+        or "compromised" in all_auth_text
+    )
+    has_c2_or_exec_or_dump = (
+        "c2" in all_auth_text
+        or "command and control" in all_auth_text
+        or "reverse shell" in all_auth_text
+        or "downloadstring" in cmd_lines_text
+        or "powershell" in all_auth_text
+        or bool(processes)
+        or is_ransomware
+        or is_web_attack
+        or is_privilege_escalation
+        or any(m.startswith(("t1059", "t1071", "t1105", "t1486", "t1003")) for m in mitre_techniques)
+    )
+    is_brute_force = (
+        has_brute_force_signal
+        and not has_c2_or_exec_or_dump
+        and not has_auth_success
+        and "phish" not in all_auth_text
+        and "t1566" not in mitre_techniques
+    )
+
+    if "winrm" in all_auth_text or "wsman" in all_auth_text or "5985" in all_auth_text:
+        brute_force_protocol = "winrm"
+    elif "smb" in all_auth_text or "445" in all_auth_text:
+        brute_force_protocol = "smb"
+    elif "rdp" in all_auth_text or "3389" in all_auth_text:
+        brute_force_protocol = "rdp"
+    elif "ssh" in all_auth_text or "22" in all_auth_text:
+        brute_force_protocol = "ssh"
+    else:
+        brute_force_protocol = "winrm"
+
+    if is_brute_force:
+        is_phishing_or_credential = False
+        is_malware_or_c2 = False
+    elif is_specialized_scenario:
         is_phishing_or_credential = (
             "phish" in combined_text
             or "credential" in combined_text
@@ -299,6 +374,8 @@ def classify_attack_scenario(
         "is_ransomware": is_ransomware,
         "is_privilege_escalation": is_privilege_escalation,
         "is_specialized_scenario": is_specialized_scenario,
+        "is_brute_force": is_brute_force,
+        "brute_force_protocol": brute_force_protocol,
         "is_phishing_or_credential": is_phishing_or_credential,
         "is_malware_or_c2": is_malware_or_c2,
     }

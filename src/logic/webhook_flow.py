@@ -36,6 +36,8 @@ class WebhookService(webhook_app.WebhookService):
         use_langgraph_engine: bool = True,
         alert_handler: Optional[Callable[..., Any]] = None,
         pipeline_factory: Optional[Callable[..., Any]] = None,
+        correlation_window_seconds: Optional[int] = None,
+        correlation_debounce_seconds: Optional[float] = None,
     ):
         super().__init__(
             incident_store=incident_store if incident_store is not None else IncidentStore(),
@@ -52,6 +54,8 @@ class WebhookService(webhook_app.WebhookService):
             use_langgraph_engine=use_langgraph_engine,
             alert_handler=alert_handler,
             pipeline_factory=pipeline_factory or create_full_soc_pipeline,
+            correlation_window_seconds=correlation_window_seconds,
+            correlation_debounce_seconds=correlation_debounce_seconds,
         )
 
 

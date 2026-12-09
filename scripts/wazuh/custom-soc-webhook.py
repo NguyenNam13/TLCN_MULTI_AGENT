@@ -20,7 +20,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Tuple
 
 DEFAULT_HOOK_URL = "http://192.168.65.1:8000/api/v1/webhooks/wazuh"
 DEFAULT_SECRET = "soc-demo-secret-2026"
@@ -53,6 +53,46 @@ def compute_hmac_sha256(secret: str, payload: bytes) -> str:
     return hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
 
 
+def _extract_dedup_dimensions(alert: Dict[str, Any]) -> Tuple[str, str]:
+    """Return `(source_tag, target_hash)` so Sysmon/PowerShell/FIM channels never suppress each other."""
+    syscheck = alert.get("syscheck") if isinstance(alert.get("syscheck"), dict) else {}
+    if syscheck and syscheck.get("path"):
+        target = str(syscheck.get("path") or "").strip().lower()
+        target_hash = hashlib.sha256(target.encode("utf-8", errors="ignore")).hexdigest()[:10] if target else "none"
+        return "syscheck", target_hash
+
+    data_obj = alert.get("data") if isinstance(alert.get("data"), dict) else {}
+    win_obj = data_obj.get("win") if isinstance(data_obj.get("win"), dict) else {}
+    win_sys = win_obj.get("system") if isinstance(win_obj.get("system"), dict) else {}
+    win_ed = win_obj.get("eventdata") if isinstance(win_obj.get("eventdata"), dict) else {}
+
+    channel = str(win_sys.get("channel") or "").lower()
+    eid = str(win_sys.get("eventID") or data_obj.get("id") or "").strip()
+    if "sysmon" in channel:
+        source_tag = f"sysmon_eid{eid or '0'}"
+    elif "powershell" in channel:
+        source_tag = f"ps_eid{eid or '0'}"
+    elif "security" in channel:
+        source_tag = f"sec_eid{eid or '0'}"
+    elif channel:
+        source_tag = f"win_eid{eid or '0'}"
+    else:
+        source_tag = "generic"
+
+    target_raw = (
+        win_ed.get("commandLine")
+        or win_ed.get("scriptBlockText")
+        or win_ed.get("targetFilename")
+        or win_ed.get("destinationIp")
+        or win_ed.get("ipAddress")
+        or data_obj.get("srcip")
+        or ""
+    )
+    target_str = str(target_raw).strip()
+    target_hash = hashlib.sha256(target_str.encode("utf-8", errors="ignore")).hexdigest()[:10] if target_str else "none"
+    return source_tag, target_hash
+
+
 def should_skip_dedup(
     alert: Dict[str, Any],
     *,
@@ -60,14 +100,15 @@ def should_skip_dedup(
     window_seconds: float = DEDUP_WINDOW_SECONDS,
     now_ts: Optional[float] = None,
 ) -> bool:
-    """Suppress burst duplicates per `(agent.id, rule.id)` within `window_seconds`."""
+    """Suppress burst duplicates per `(agent.id, rule.id, source_tag, target_hash)` within `window_seconds`."""
     if window_seconds <= 0:
         return False
     agent = alert.get("agent") if isinstance(alert.get("agent"), dict) else {}
     rule = alert.get("rule") if isinstance(alert.get("rule"), dict) else {}
     agent_id = str(agent.get("id") or "000")
     rule_id = str(rule.get("id") or "0")
-    dedup_key = f"{agent_id}:{rule_id}"
+    source_tag, target_hash = _extract_dedup_dimensions(alert)
+    dedup_key = f"{agent_id}:{rule_id}:{source_tag}:{target_hash}"
     current = time.time() if now_ts is None else float(now_ts)
 
     lock_path = f"{dedup_path}.lock"

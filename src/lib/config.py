@@ -316,6 +316,23 @@ def get_wazuh_burst_coalesce_seconds(default: int = 0) -> int:
     return _safe_int_env(("WAZUH_WEBHOOK_BURST_COALESCE_SECONDS",), default=default, min_val=0, max_val=300)
 
 
+def get_wazuh_correlation_window_seconds(default: int = 0) -> int:
+    """Return cross-rule incident correlation window in seconds (`WAZUH_CORRELATION_WINDOW_SECONDS`)."""
+    return _safe_int_env(("WAZUH_CORRELATION_WINDOW_SECONDS",), default=default, min_val=0, max_val=600)
+
+
+def get_wazuh_correlation_debounce_seconds(default: float = 0.0) -> float:
+    """Return pre-orchestration correlation debounce delay in seconds (`WAZUH_CORRELATION_DEBOUNCE_SECONDS`)."""
+    raw = os.environ.get("WAZUH_CORRELATION_DEBOUNCE_SECONDS")
+    if raw is None or not str(raw).strip():
+        return float(default)
+    try:
+        val = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return float(default)
+    return max(0.0, min(val, 30.0))
+
+
 def _parse_csv_list(raw: Optional[str]) -> List[str]:
     """Parse a comma-separated string into unique, non-empty ordered items."""
     if not raw:
@@ -716,8 +733,13 @@ def is_auto_email_enabled(default: bool = True) -> bool:
 
 
 def is_auto_response_enabled(default: bool = False) -> bool:
-    """Check whether Auto-SOAR auto-approval is enabled (`SOC_AUTO_RESPONSE`)."""
-    return _safe_bool_env(("SOC_AUTO_RESPONSE",), default=default)
+    """Check whether automated Advisory Handoff / Auto-Report is enabled (`SOC_AUTO_ADVISORY_REPORT` or `SOC_AUTO_RESPONSE`)."""
+    return _safe_bool_env(("SOC_AUTO_ADVISORY_REPORT", "SOC_AUTO_RESPONSE"), default=default)
+
+
+def is_auto_advisory_report_enabled(default: bool = False) -> bool:
+    """Alias for `is_auto_response_enabled` reflecting Detection & Advisory-Only scope."""
+    return is_auto_response_enabled(default=default)
 
 
 def get_discord_webhook_url(default: str = "") -> str:
@@ -791,6 +813,8 @@ __all__ = [
     "get_max_body_size",
     "get_wazuh_dedup_window_seconds",
     "get_wazuh_burst_coalesce_seconds",
+    "get_wazuh_correlation_window_seconds",
+    "get_wazuh_correlation_debounce_seconds",
     "get_llm_provider_mode",
     "get_llm_model",
     "get_llm_model_fast",
@@ -832,6 +856,7 @@ __all__ = [
     "get_smtp_timeout",
     "is_auto_email_enabled",
     "is_auto_response_enabled",
+    "is_auto_advisory_report_enabled",
     "get_discord_webhook_url",
     "get_discord_sender_name",
     "get_discord_timeout",

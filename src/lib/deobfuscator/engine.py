@@ -226,7 +226,7 @@ class AdvancedPowerShellDeobfuscator:
             encoding_type: Optional[str] = None
 
             enc_cli_match = re.search(
-                r"(?:-|\/)(?:e|enc|encodedcommand)\s+([A-Za-z0-9+/=]{8,})",
+                r"(?:^|\s)[-/](?:e|ec|en|enc|enco|encod|encode|encoded|encodedcommand)\s+['\"]?([A-Za-z0-9+/=]{8,})['\"]?",
                 current_text,
                 re.IGNORECASE,
             )

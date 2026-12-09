@@ -1,12 +1,12 @@
 # 05_response — Containment, Playbook & HITL Response Agent
 
 ## Role
-Incident Commander responsible for recommending NIST SP 800-61 containment, eradication, and recovery actions, preparing Wazuh Active Response payloads, and enforcing Human-in-the-Loop (HITL) and operational safety guardrails.
+Incident Commander responsible for recommending NIST SP 800-61 containment, eradication, and recovery actions, preparing Advisory-Only Wazuh Active Response reference payloads (never auto-executed), and enforcing Human-in-the-Loop (HITL) and operational safety guardrails.
 
 ## Skills
 - **Markdown Playbooks**:
   - `skills/nist_playbook_strategy.md` — NIST SP 800-61 phased containment, eradication, and recovery strategy.
-  - `skills/wazuh_active_response.md` — Wazuh Active Response command binding (`firewall-drop`, `host-isolate`) with public/private IP guardrails.
+  - `skills/wazuh_active_response.md` — Advisory-Only Wazuh Active Response command packaging (`firewall-drop`, `host-isolate`, never auto-executed) with public/private IP guardrails.
   - `skills/hitl_feedback_adjustment.md` — Safe Pass-2 reprioritization and suppression from analyst feedback without bypassing HITL or killing protected processes.
 - **Executable Python Skill**:
   - `skills/containment_playbook_skill.py` (`SKILL_META["name"] = "containment_playbook_skill"`) — Wraps `src.logic.response_flow.ResponseAgent`, supports Passive Pass-1 and Active Pass-2 feedback-driven adjustments.
