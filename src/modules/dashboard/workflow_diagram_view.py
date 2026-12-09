@@ -264,7 +264,7 @@ def render_ir_workflow_tab(
                     "Thông điệp": rec.message or "N/A",
                 }
             )
-        st.dataframe(history_rows, use_container_width=True)
+        st.dataframe(history_rows, width='stretch')
     else:
         st.caption("Chưa có bước chuyển dịch nào được ghi nhận.")
 

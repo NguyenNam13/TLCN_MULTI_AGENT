@@ -303,7 +303,7 @@ def render_llm_telemetry_panel(state: Optional[IncidentState]) -> Dict[str, Any]
             st.metric("Tổng thời gian điều tra (ms)", f"{summary['total_investigation_ms']:.1f} ms")
 
         if summary["rows"]:
-            st.dataframe(summary["rows"], use_container_width=True)
+            st.dataframe(summary["rows"], width='stretch')
         else:
             st.info("Chưa ghi nhận bản ghi LLM Telemetry chi tiết nào trong phiên điều tra hiện tại.")
     except Exception:
@@ -406,7 +406,7 @@ def render_copilot_chat_view(
             key_prefix="copilot_status",
             probe=False,
         )
-        if st.button("Kiểm tra LLM", key="copilot_btn_check_llm", use_container_width=True):
+        if st.button("Kiểm tra LLM", key="copilot_btn_check_llm", width='stretch'):
             st.session_state.llm_health_status = refresh_llm_health_status(provider_obj)
             st.rerun()
 
@@ -453,7 +453,7 @@ def render_copilot_chat_view(
                 type="password",
                 key="copilot_cfg_key",
             )
-            if st.button("💾 Lưu & Áp dụng Cấu hình", use_container_width=True):
+            if st.button("💾 Lưu & Áp dụng Cấu hình", width='stretch'):
                 target_provider = st.session_state.get("llm_provider") or provider_obj
                 _apply_gateway_config_to_provider(target_provider, cfg_key, cfg_endpoint, cfg_model, cfg_mode)
 
@@ -492,7 +492,7 @@ def render_copilot_chat_view(
             approved_cnt = sum(1 for a in state.recommended_actions if a.is_approved is True)
             st.markdown(f"**Hành động đã duyệt:** `{approved_cnt}/{len(state.recommended_actions)}`")
 
-        if st.button("Xóa Lịch sử Hội thoại", use_container_width=True):
+        if st.button("Xóa Lịch sử Hội thoại", width='stretch'):
             st.session_state.copilot_messages = [
                 {"role": "assistant", "content": get_copilot_reset_message()}
             ]
@@ -539,13 +539,13 @@ def render_copilot_chat_view(
                     if chip.get("requires_approve_all"):
                         if st.button(
                             chip["label"],
-                            use_container_width=True,
+                            width='stretch',
                             disabled=approve_plan_disabled,
                             help=approve_plan_warning,
                         ):
                             quick_prompt = chip["prompt"]
                     else:
-                        if st.button(chip["label"], use_container_width=True):
+                        if st.button(chip["label"], width='stretch'):
                             quick_prompt = chip["prompt"]
 
         if approve_plan_disabled:

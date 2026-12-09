@@ -111,7 +111,7 @@ def render_report_export_buttons(report: IncidentReport, key_prefix: str) -> Non
             file_name=f"{report.report_id}.md",
             mime="text/markdown",
             key=f"{key_prefix}_dl_md",
-            use_container_width=True,
+            width='stretch',
         )
     with dl_col2:
         st.download_button(
@@ -120,7 +120,7 @@ def render_report_export_buttons(report: IncidentReport, key_prefix: str) -> Non
             file_name=f"{report.report_id}.json",
             mime="application/json",
             key=f"{key_prefix}_dl_json",
-            use_container_width=True,
+            width='stretch',
         )
     with dl_col3:
         st.download_button(
@@ -129,7 +129,7 @@ def render_report_export_buttons(report: IncidentReport, key_prefix: str) -> Non
             file_name=f"{report.report_id}.docx",
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             key=f"{key_prefix}_dl_docx",
-            use_container_width=True,
+            width='stretch',
         )
 
 
@@ -239,7 +239,7 @@ def render_soc_email_dispatch_panel(
                 key=f"{key_prefix}_smtp_port",
             )
 
-        if st.button("💾 Áp dụng & Lưu cấu hình SMTP (.env)", key=f"{key_prefix}_save_smtp", use_container_width=True):
+        if st.button("💾 Áp dụng & Lưu cấu hình SMTP (.env)", key=f"{key_prefix}_save_smtp", width='stretch'):
             clean_pwd = re.sub(r"\s+", "", smtp_pwd_in or "")
             updates = {
                 "SOC_ALERT_EMAIL": target_email,
@@ -272,7 +272,7 @@ def render_soc_email_dispatch_panel(
             f"📨 Gửi Báo cáo Ngay đến Gmail SOC ({target_email})",
             type="primary",
             key=f"{key_prefix}_send_now",
-            use_container_width=True,
+            width='stretch',
         ):
             with st.spinner(f"Đang đóng gói (.docx, .md, .json) và gửi báo cáo tới {target_email}..."):
                 delivery = call_with_supported_kwargs(
@@ -350,7 +350,7 @@ def render_soc_email_dispatch_panel(
                 file_name=f"{report.report_id}.eml",
                 mime="message/rfc822",
                 key=f"{key_prefix}_dl_eml",
-                use_container_width=True,
+                width='stretch',
             )
         except Exception as exc:
             st.caption(f"Không thể tạo tệp .eml: {exc}")
@@ -407,7 +407,7 @@ def render_reports_archive_view(
             )
             col_pub1, _ = st.columns(LAYOUT_RATIOS.get("publish_report", [1.5, 2.5]))
             with col_pub1:
-                if st.button("Xuất bản & Lưu Báo cáo Ngay", type="primary", use_container_width=True):
+                if st.button("Xuất bản & Lưu Báo cáo Ngay", type="primary", width='stretch'):
                     with st.spinner("Reporting Agent đang tổng hợp thông tin và sinh báo cáo NIST SP 800-61..."):
                         rep = report_cb(state, st.session_state.get("llm_provider"))
                         state.final_report = rep
@@ -428,7 +428,7 @@ def render_reports_archive_view(
             st.divider()
             if st.button(
                 "💾 Lưu vào Kho Lưu trữ",
-                use_container_width=True,
+                width='stretch',
                 help="Lưu đè trạng thái hiện tại vào kho lưu trữ disk",
             ):
                 persist_cb(state)
@@ -445,12 +445,12 @@ def render_reports_archive_view(
             st.markdown(render_empty_archive_html(), unsafe_allow_html=True)
             col_empty1, col_empty2 = st.columns(LAYOUT_RATIOS.get("empty_archive_2", [1, 1]))
             with col_empty1:
-                if st.button("🚀 Lưu Sự cố Đang Phân tích Hiện tại vào Kho", type="primary", use_container_width=True):
+                if st.button("🚀 Lưu Sự cố Đang Phân tích Hiện tại vào Kho", type="primary", width='stretch'):
                     persist_cb(state)
                     st.success(f"Đã lưu thành công sự cố `{state.incident_id}` vào kho!")
                     st.rerun()
             with col_empty2:
-                if st.button("🔄 Nạp Cảnh báo Mới từ Wazuh Live", use_container_width=True):
+                if st.button("🔄 Nạp Cảnh báo Mới từ Wazuh Live", width='stretch'):
                     st.session_state.evidence_source_mode = "live_wazuh"
                     if callable(reset_pipeline_fn):
                         reset_pipeline_fn("live_wazuh", None)
@@ -501,7 +501,7 @@ def render_reports_archive_view(
 
         st.dataframe(
             table_rows,
-            use_container_width=True,
+            width='stretch',
             column_config=build_streamlit_column_config(get_archive_table_column_config()),
         )
 
@@ -529,7 +529,7 @@ def render_reports_archive_view(
             if st.button(
                 f"📂 Nạp (Load) Sự cố `{selected_inc.incident_id}` vào Phiên làm việc Hiện tại",
                 type="primary",
-                use_container_width=True,
+                width='stretch',
                 help="Nạp toàn bộ bối cảnh sự cố này vào Dashboard để xem phả hệ Sysmon, MITRE ATT&CK và trao đổi với Trợ lý SOC",
             ):
                 st.session_state.incident_state = selected_inc
@@ -544,7 +544,7 @@ def render_reports_archive_view(
         with act_col2:
             if st.button(
                 f"🗑️ Xóa Sự cố `{selected_inc.incident_id}`",
-                use_container_width=True,
+                width='stretch',
                 help="Xóa vĩnh viễn tệp JSON của sự cố này khỏi ổ đĩa",
             ):
                 store.delete_incident(selected_inc.incident_id)
@@ -569,7 +569,7 @@ def render_reports_archive_view(
         with st.expander(f"🔎 Xem Bằng chứng & IoCs đã phát hiện ({selected_inc.incident_id})", expanded=False):
             iocs_preview = format_ioc_table_data(selected_inc.threat_intel)
             if iocs_preview:
-                st.dataframe(iocs_preview, use_container_width=True)
+                st.dataframe(iocs_preview, width='stretch')
             else:
                 st.caption("Chưa ghi nhận danh sách IoC trong sự cố này.")
 

@@ -206,7 +206,12 @@ def call_openrouter(
         choices = data.get("choices", [])
         if not choices:
             raise ValueError(f"{provider_label} response missing 'choices'")
-        return choices[0].get("message", {}).get("content", "") or ""
+        first_choice = choices[0] if isinstance(choices[0], dict) else {}
+        message = first_choice.get("message") if isinstance(first_choice.get("message"), dict) else {}
+        content = str(message.get("content") or "").strip()
+        if not content:
+            raise ValueError(f"{provider_label} returned empty content for model {model}")
+        return content
 
     return stream_sse_chunks(response)
 

@@ -260,8 +260,8 @@ def sanitize_text_grounding(
 
     cleaned = HASH_RE.sub(_replace_hash, cleaned)
 
-    if "172.16.65.143" in cleaned and "172.16.65.143" not in raw_lower:
-        cleaned = cleaned.replace("172.16.65.143", "[internal-host]")
+    if "192.168.65.161" in cleaned and "192.168.65.161" not in raw_lower:
+        cleaned = cleaned.replace("192.168.65.161", "[internal-host]")
     for phrase in UNVERIFIED_METRIC_PHRASES:
         if phrase in cleaned.lower() and phrase not in raw_lower:
             cleaned = re.sub(re.escape(phrase), "[unverified-metric]", cleaned, flags=re.IGNORECASE)

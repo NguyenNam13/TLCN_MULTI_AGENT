@@ -125,7 +125,7 @@ def render_webhook_panel(
         ),
         unsafe_allow_html=True,
     )
-    if st.button("Nạp cảnh báo mới từ Wazuh", use_container_width=True):
+    if st.button("Nạp cảnh báo mới từ Wazuh", width='stretch'):
         st.session_state.evidence_source_mode = "live_wazuh"
         reset_cb = reset_pipeline_fn or _default_reset_pipeline
         reset_cb("live_wazuh", None)
@@ -214,7 +214,7 @@ def render_sidebar_controls(
 
         _ = run_single_step_fn
         if selected_source_mode in {"sample_datasets", "custom"}:
-            if st.button("Phân tích lại", use_container_width=True, type="primary"):
+            if st.button("Phân tích lại", width='stretch', type="primary"):
                 reset_cb(target_scenario_key, custom_json_content)
                 if callable(run_full_pipeline_fn):
                     run_full_pipeline_fn()
@@ -333,7 +333,7 @@ def render_pi_active_request_panel(
     return result
 
 
-def _collect_consolidated_incidents(active_state: Optional[IncidentState], limit: int = 12) -> List[IncidentState]:
+def _collect_consolidated_incidents(active_state: Optional[IncidentState], limit: int = 500) -> List[IncidentState]:
     """Collect active state and persisted incidents without duplicates."""
     items: List[IncidentState] = []
     seen = set()
@@ -348,6 +348,39 @@ def _collect_consolidated_incidents(active_state: Optional[IncidentState], limit
     except Exception:
         pass
     return items
+
+
+def _incident_status_value(inc: IncidentState) -> str:
+    """Return the normalized status code of an incident (e.g. 'NEW')."""
+    status = getattr(inc, "status", None)
+    if hasattr(status, "value"):
+        return str(status.value)
+    return str(status or "").upper()
+
+
+_STATUS_FILTER_GROUPS: Dict[str, Tuple[str, ...]] = {
+    "__ALL__": (),
+    "__PROCESSING__": ("NEW", "TRIAGED", "INVESTIGATING"),
+    "AWAITING_APPROVAL": ("AWAITING_APPROVAL",),
+    "RESOLVED": ("RESOLVED",),
+    "__FALSE_POSITIVE__": ("CLOSED_FALSE_POSITIVE",),
+}
+
+_STATUS_FILTER_LABELS: Dict[str, str] = {
+    "__ALL__": "Tất cả trạng thái (ALL)",
+    "__PROCESSING__": "Đang xử lý tự động (NEW / TRIAGED / INVESTIGATING)",
+    "AWAITING_APPROVAL": "Chờ SOC phê duyệt (AWAITING_APPROVAL)",
+    "RESOLVED": "Đã xử lý xong (RESOLVED)",
+    "__FALSE_POSITIVE__": "Dương tính giả (FALSE_POSITIVE / BENIGN)",
+}
+
+
+def _incident_matches_status_group(inc: IncidentState, group: str) -> bool:
+    """Return True if the incident belongs to the selected status filter group."""
+    statuses = _STATUS_FILTER_GROUPS.get(group)
+    if statuses is None or not statuses:
+        return True
+    return _incident_status_value(inc) in statuses
 
 
 def _render_traced_incident_details(
@@ -381,7 +414,7 @@ def _render_traced_incident_details(
         btn_cols = st.columns(6)
         for idx, (col_obj, nav_label) in enumerate(zip(btn_cols, NAV_ITEMS[1:7]), start=1):
             with col_obj:
-                if st.button(nav_label, key=f"jump_agent_{inc.incident_id}_{idx}", use_container_width=True):
+                if st.button(nav_label, key=f"jump_agent_{inc.incident_id}_{idx}", width='stretch'):
                     st.session_state.incident_state = inc
                     st.session_state.raw_alerts = extract_raw_alert_dicts(inc)
                     st.session_state.current_node = infer_current_node(inc)
@@ -402,7 +435,7 @@ def _render_traced_incident_details(
                 }
                 for evt in inc.parsed_events[:20]
             ]
-            st.dataframe(ev_rows, use_container_width=True)
+            st.dataframe(ev_rows, width='stretch')
         else:
             st.info("Chưa có sự kiện ParsedEvent đã lọc trong cảnh báo này.")
 
@@ -417,7 +450,7 @@ def _render_traced_incident_details(
                 }
                 for i in inc.threat_intel.extracted_iocs[:15]
             ]
-            st.dataframe(ioc_rows, use_container_width=True)
+            st.dataframe(ioc_rows, width='stretch')
 
         if inc.rca_result and inc.rca_result.root_cause_summary:
             st.markdown(f"**Nguyên nhân gốc (RCA):** {inc.rca_result.root_cause_summary}")
@@ -447,8 +480,25 @@ def render_overview_home(
     incidents = _collect_consolidated_incidents(state)
     traced_id = st.session_state.get("traced_incident_id")
 
+    selected_status: Optional[str] = None
+    if incidents:
+        selected_status = st.selectbox(
+            "Lọc theo trạng thái sự kiện:",
+            options=list(_STATUS_FILTER_GROUPS.keys()),
+            format_func=lambda v: _STATUS_FILTER_LABELS.get(v, v),
+            key="pi_status_group_filter",
+            index=0,
+        )
+        incidents = [
+            inc for inc in incidents
+            if _incident_matches_status_group(inc, selected_status)
+        ]
+
     if not incidents:
-        st.info("Chưa có cảnh báo nào được ghi nhận.")
+        if selected_status and selected_status != "__ALL__":
+            st.info("Không có sự kiện nào khớp với bộ lọc trạng thái đã chọn.")
+        else:
+            st.info("Chưa có cảnh báo nào được ghi nhận.")
     else:
         from src.modules.dashboard.agent_workspaces import extract_summary_alert_row
 
@@ -475,7 +525,7 @@ def render_overview_home(
                     btn_label,
                     key=f"trace_toggle_{inc.incident_id}",
                     type="primary" if not is_expanded else "secondary",
-                    use_container_width=True,
+                    width='stretch',
                 ):
                     if is_expanded:
                         st.session_state["traced_incident_id"] = None

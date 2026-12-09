@@ -257,7 +257,7 @@ def render_agent_01_ingestion_view(
                         "Lệnh giải mã": str(attrs.get("decoded_command") or evt.command_line or "-")[:120],
                     }
                 )
-            st.dataframe(rows, use_container_width=True)
+            st.dataframe(rows, width='stretch')
 
         render_evidence_siem_view(state, raw_alerts=raw_alerts)
         _render_agent_rag_evidence("01_ingestion", state)
@@ -420,7 +420,7 @@ def render_agent_05_response_view(
                         "Đánh giá khả năng & Lưu ý an toàn": feasibility_note,
                     }
                 )
-            st.dataframe(table_rows, use_container_width=True)
+            st.dataframe(table_rows, width='stretch')
 
             st.markdown("### Chi tiết hướng xử lý khuyến nghị")
             for idx, act in enumerate(actions, start=1):
@@ -505,7 +505,7 @@ def _render_measured_timing_panel(state: IncidentState) -> None:
             if k in stage_lat
         ]
         if rows:
-            st.dataframe(rows, use_container_width=True)
+            st.dataframe(rows, width='stretch')
 
 
 def _render_iconfree_dispatch_panel(
@@ -618,7 +618,7 @@ def _render_iconfree_dispatch_panel(
         )
         b_save, b_mail, b_disc = st.columns(3)
         with b_save:
-            if st.button("Lưu cấu hình (.env)", key=f"ag06_save_notif_{state.incident_id}", use_container_width=True):
+            if st.button("Lưu cấu hình (.env)", key=f"ag06_save_notif_{state.incident_id}", width='stretch'):
                 clean_pwd = re.sub(r"\s+", "", smtp_pwd_in or "")
                 smtp_port = get_smtp_port(587)
                 updates = {
@@ -645,7 +645,7 @@ def _render_iconfree_dispatch_panel(
                     }
                 st.rerun()
         with b_mail:
-            if st.button("Gửi lại Gmail", key=f"ag06_resend_mail_{state.incident_id}", use_container_width=True):
+            if st.button("Gửi lại Gmail", key=f"ag06_resend_mail_{state.incident_id}", width='stretch'):
                 if (smtp_user_in or "").strip():
                     os.environ["SMTP_USER"] = (smtp_user_in or "").strip()
                 clean_pwd = re.sub(r"\s+", "", smtp_pwd_in or "")
@@ -667,7 +667,7 @@ def _render_iconfree_dispatch_panel(
                 }
                 st.rerun()
         with b_disc:
-            if st.button("Gửi lại Discord", key=f"ag06_resend_disc_{state.incident_id}", use_container_width=True):
+            if st.button("Gửi lại Discord", key=f"ag06_resend_disc_{state.incident_id}", width='stretch'):
                 res = dispatch_report_notifications(
                     report,
                     state=state,

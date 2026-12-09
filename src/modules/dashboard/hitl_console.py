@@ -174,7 +174,7 @@ def render_hitl_action_cards(
             tooltip_all = "Phê duyệt tất cả các hành động phản ứng"
         else:
             tooltip_all = RBAC_BATCH_LOCK_WARNING
-        if st.button("Phê duyệt Tất cả", use_container_width=True, disabled=not can_approve_all, help=tooltip_all):
+        if st.button("Phê duyệt Tất cả", width='stretch', disabled=not can_approve_all, help=tooltip_all):
             for act in state.recommended_actions:
                 act.is_approved = True
             state.analyst_approved = True
@@ -183,7 +183,7 @@ def render_hitl_action_cards(
             st.rerun()
 
     with col_btn2:
-        if st.button("Từ chối Tất cả", use_container_width=True):
+        if st.button("Từ chối Tất cả", width='stretch'):
             for act in state.recommended_actions:
                 act.is_approved = False
             state.analyst_approved = False
@@ -200,7 +200,7 @@ def render_hitl_action_cards(
             for a in state.recommended_actions
         )
         if has_approved_reversible:
-            with st.popover("Hoàn tác Tất cả (Rollback All)", use_container_width=True):
+            with st.popover("Hoàn tác Tất cả (Rollback All)", width='stretch'):
                 st.markdown("**Chọn lý do hoàn tác toàn bộ:**")
                 reason_all_str = st.selectbox(
                     "Lý do",
@@ -208,7 +208,7 @@ def render_hitl_action_cards(
                     key="rb_reason_all_select",
                 )
                 rb_all_notes = st.text_input("Ghi chú hoàn tác toàn bộ", key="rb_all_notes")
-                if st.button("Xác nhận Hoàn tác Toàn bộ", key="btn_confirm_rb_all", type="primary", use_container_width=True):
+                if st.button("Xác nhận Hoàn tác Toàn bộ", key="btn_confirm_rb_all", type="primary", width='stretch'):
                     parsed_reason = RollbackReason.FALSE_POSITIVE
                     if "SERVICE_DISRUPTION" in reason_all_str:
                         parsed_reason = RollbackReason.SERVICE_DISRUPTION
@@ -296,7 +296,7 @@ def render_hitl_action_cards(
                 if st.button(
                     f"Duyệt #{idx + 1}",
                     key=f"btn_approve_{idx}",
-                    use_container_width=True,
+                    width='stretch',
                     disabled=btn_disabled,
                     help=btn_tooltip,
                 ):
@@ -313,7 +313,7 @@ def render_hitl_action_cards(
                     st.rerun()
 
             with col_b:
-                if st.button(f"Từ chối #{idx + 1}", key=f"btn_reject_{idx}", use_container_width=True):
+                if st.button(f"Từ chối #{idx + 1}", key=f"btn_reject_{idx}", width='stretch'):
                     apply_hitl_action_decision(
                         state=state,
                         action_idx=idx,
@@ -327,7 +327,7 @@ def render_hitl_action_cards(
                     st.rerun()
 
             with col_c:
-                if st.button(f"Cập nhật #{idx + 1}", key=f"btn_save_{idx}", use_container_width=True):
+                if st.button(f"Cập nhật #{idx + 1}", key=f"btn_save_{idx}", width='stretch'):
                     apply_hitl_action_decision(
                         state=state,
                         action_idx=idx,
@@ -406,7 +406,7 @@ def render_ir_hitl_tab(
         if st.button(
             "Thực thi Hành động đã Duyệt & Báo cáo",
             type="primary",
-            use_container_width=True,
+            width='stretch',
             help="Kích hoạt Active Response và chuyển tiếp sang Reporting Agent",
         ):
             with st.spinner("Đang thực thi các hành động đã phê duyệt và sinh báo cáo sự cố..."):
@@ -441,7 +441,7 @@ def render_ir_hitl_tab(
         )
         if st.button(
             "Yêu cầu AI Lập lại Kế hoạch / Tái điều tra",
-            use_container_width=True,
+            width='stretch',
             key="btn_hitl_feedback_loop",
             help="Từ chối phương án hiện tại và kích hoạt Feedback Loop quay lui trong StateGraph",
         ):

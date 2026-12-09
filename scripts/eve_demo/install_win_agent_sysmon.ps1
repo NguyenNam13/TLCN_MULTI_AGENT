@@ -3,7 +3,7 @@
 #   powershell -ExecutionPolicy Bypass -File install_win_agent_sysmon.ps1 -AgentName Win1
 param(
     [string]$AgentName = $env:COMPUTERNAME,
-    [string]$WazuhManager = "172.16.65.143",
+    [string]$WazuhManager = "192.168.65.161",
     [string]$WazuhVersion = "4.14.9"
 )
 

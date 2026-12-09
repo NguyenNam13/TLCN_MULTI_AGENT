@@ -606,7 +606,7 @@ def create_app(
             limit = int(request.query_params.get("limit", 20))
         except (TypeError, ValueError):
             limit = 20
-        include_benign = str(request.query_params.get("include_benign", "false")).strip().lower() in {
+        include_benign = str(request.query_params.get("include_benign", "true")).strip().lower() in {
             "1",
             "true",
             "yes",

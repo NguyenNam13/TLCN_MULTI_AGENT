@@ -97,9 +97,9 @@ Mở file `.env` vừa tạo từ [`.env.example`](.env.example) và điền cá
 - **Tầng 4 — Deterministic CoT Engine:** Tự động kích hoạt nếu cả 3 tầng trên không khả dụng (không cần cấu hình).
 
 ### 4.2. Wazuh SIEM Webhook & Chống Bùng nổ Cảnh báo
-- `WAZUH_OVA_IP`: IP máy Wazuh Manager OVA (ví dụ `172.16.65.143`; nếu chạy test cục bộ giữ `127.0.0.1`).
-- `WAZUH_HOST_IP`: IP máy Host chạy dự án để Wazuh bắn webhook về (ví dụ `172.16.65.1`).
-- `WAZUH_ALLOWED_IPS`: Danh sách IP được phép gửi webhook (`127.0.0.1,localhost,172.16.65.143`).
+- `WAZUH_OVA_IP`: IP máy Wazuh Manager OVA (ví dụ `192.168.65.161`; nếu chạy test cục bộ giữ `127.0.0.1`).
+- `WAZUH_HOST_IP`: IP máy Host chạy dự án để Wazuh bắn webhook về (ví dụ `192.168.65.1`).
+- `WAZUH_ALLOWED_IPS`: Danh sách IP được phép gửi webhook (`127.0.0.1,localhost,192.168.65.161`).
 - `WAZUH_WEBHOOK_SECRET`: Secret xác thực header/HMAC khớp với `/var/ossec/etc/ossec.conf`.
 - `WAZUH_WEBHOOK_DEDUP_WINDOW_SECONDS=45` & `WAZUH_WEBHOOK_BURST_COALESCE_SECONDS=20`: Khử trùng lặp & gom burst theo `(rule_id, agent_id)`.
 

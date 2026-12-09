@@ -88,7 +88,7 @@ def render_evidence_siem_view(
 
         st.dataframe(
             alert_rows,
-            use_container_width=True,
+            width='stretch',
             column_config=build_streamlit_column_config(get_alert_table_column_config()),
         )
 
@@ -175,7 +175,7 @@ def render_ioc_table(threat_intel: Optional[ThreatIntelEnrichment]) -> None:
     data = format_ioc_table_data(threat_intel)
     st.dataframe(
         data,
-        use_container_width=True,
+        width='stretch',
         column_config=build_streamlit_column_config(get_ioc_table_column_config()),
     )
 
@@ -278,7 +278,7 @@ def render_live_cti_hunter(
     with col_in3:
         st.write("")
         st.write("")
-        btn_lookup = st.button("🔍 Tra Cứu CTI Ngay", type="primary", use_container_width=True)
+        btn_lookup = st.button("🔍 Tra Cứu CTI Ngay", type="primary", width='stretch')
 
     if btn_lookup and lookup_query:
         is_valid, err_msg, actual_type, clean_query = _validate_live_cti_ioc(lookup_type, lookup_query)

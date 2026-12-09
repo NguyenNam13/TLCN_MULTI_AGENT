@@ -200,8 +200,8 @@ def _scan_forbidden_fabrications(
         if phrase in all_audited_lower and phrase not in raw_lower:
             forbidden.append(f"forbidden_currency:{phrase}")
 
-    if "172.16.65.143" in all_audited_text and "172.16.65.143" not in raw_lower:
-        forbidden.append("forbidden_ip:172.16.65.143")
+    if "192.168.65.161" in all_audited_text and "192.168.65.161" not in raw_lower:
+        forbidden.append("forbidden_ip:192.168.65.161")
 
     if FORBIDDEN_MTTA_8_RE.search(all_audited_text):
         op_mtta = ""

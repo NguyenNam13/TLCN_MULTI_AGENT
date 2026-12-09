@@ -3,7 +3,7 @@
 """
 Wazuh Manager Custom Integration script -> TLCN_MULTI_AGENT Webhook (:8000).
 
-Install on Wazuh OVA (172.16.65.143) at:
+Install on Wazuh OVA (192.168.65.161) at:
   /var/ossec/integrations/custom-soc-webhook.py
 Ownership & permissions:
   sudo chown root:wazuh /var/ossec/integrations/custom-soc-webhook.py
@@ -22,7 +22,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable, Dict, Optional
 
-DEFAULT_HOOK_URL = "http://172.16.65.1:8000/api/v1/webhooks/wazuh"
+DEFAULT_HOOK_URL = "http://192.168.65.1:8000/api/v1/webhooks/wazuh"
 DEFAULT_SECRET = "soc-demo-secret-2026"
 DEFAULT_DEDUP_PATH = "/tmp/soc_webhook_dedup.json"
 DEFAULT_LOG_PATH = "/var/ossec/logs/integrations.log"

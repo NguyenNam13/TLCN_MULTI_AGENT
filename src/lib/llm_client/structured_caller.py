@@ -8,8 +8,6 @@ import re
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
-from pydantic import ValidationError
-
 from .config_and_models import (
     DEFAULT_STRUCTURED_SYSTEM_PROMPT,
     build_default_structured_output,
@@ -31,33 +29,68 @@ def supported_kwargs(func: Any, candidates: dict) -> dict:
     return {k: v for k, v in candidates.items() if k in params}
 
 
+def _slice_outer_json(text: str) -> str:
+    """Cắt chuỗi con từ dấu {/[ đầu tiên tới dấu }/] cuối cùng, ưu tiên JSON Object."""
+    first_brace = text.find("{")
+    last_brace = text.rfind("}")
+    if first_brace != -1 and last_brace > first_brace:
+        return text[first_brace : last_brace + 1]
+
+    first_bracket = text.find("[")
+    last_bracket = text.rfind("]")
+    if first_bracket != -1 and last_bracket > first_bracket:
+        return text[first_bracket : last_bracket + 1]
+
+    return text
+
+
 def extract_json_str(text: str) -> str:
     """Trích xuất chuỗi JSON thuần từ phản hồi LLM, loại bỏ markdown fence và chữ dẫn."""
     if not text:
         return ""
     stripped = text.strip()
 
+    # 1) Ưu tiên nội dung bên trong block markdown ```json ... ```.
     if "```" in stripped:
-        match = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", stripped, re.IGNORECASE)
-        if match:
-            candidate = match.group(1).strip()
-            if candidate.startswith(("{", "[")):
-                return candidate
+        fenced_blocks: List[str] = []
+        for match in re.finditer(r"```(?:json)?\s*([\s\S]*?)\s*```", stripped, re.IGNORECASE):
+            block = match.group(1).strip()
+            if block:
+                fenced_blocks.append(block)
+        # Ưu tiên block có chứa cấu trúc JSON object/array.
+        for block in fenced_blocks:
+            if "{" in block or "[" in block:
+                return _slice_outer_json(block)
+        if fenced_blocks:
+            return fenced_blocks[0]
 
-    first_brace = stripped.find("{")
-    last_brace = stripped.rfind("}")
-    if first_brace != -1 and last_brace > first_brace:
-        return stripped[first_brace : last_brace + 1]
-
-    first_bracket = stripped.find("[")
-    last_bracket = stripped.rfind("]")
-    if first_bracket != -1 and last_bracket > first_bracket:
-        return stripped[first_bracket : last_bracket + 1]
-
-    return stripped
+    # 2) Bỏ text thừa trước/sau dấu { và } (hoặc [ và ]) đầu/cuối cùng.
+    return _slice_outer_json(stripped)
 
 
-def parse_llm_json_to_model(raw_text: Any, schema_class: Any) -> Any:
+def _format_raw_for_log(raw_text: Any, limit: int = 2000) -> str:
+    """Rút gọn raw response để ghi log đầy đủ mà không làm tràn output."""
+    text = str(raw_text or "")
+    if len(text) <= limit:
+        return text
+    return text[:limit] + f"... [đã cắt, tổng {len(text)} ký tự]"
+
+
+def _is_empty_list_response(raw_text: Any) -> bool:
+    """Nhận diện phản hồi LLM là list rỗng [] (degenerate, không thể tự sửa thành object)."""
+    if isinstance(raw_text, (list, tuple)):
+        return len(raw_text) == 0
+    text = str(raw_text or "").strip()
+    if not text:
+        return False
+    clean = extract_json_str(text)
+    try:
+        return json.loads(clean) == []
+    except Exception:
+        return False
+
+
+def parse_llm_json_to_model(raw_text: Any, schema_class: Any, incident_state: Any = None) -> Any:
     """Parse chuỗi hoặc dict đầu ra LLM và xác thực theo schema_class (dict/Pydantic)."""
     if isinstance(schema_class, type) and isinstance(raw_text, schema_class):
         return raw_text
@@ -76,21 +109,50 @@ def parse_llm_json_to_model(raw_text: Any, schema_class: Any) -> Any:
             return schema_class(**raw_text)
         return raw_text
 
+    # LLM trả về list rỗng [] trực tiếp → object mặc định hợp lệ thay vì lỗi validation.
+    if isinstance(raw_text, (list, tuple)) and not raw_text:
+        logger.warning(
+            "LLM trả về list rỗng [] cho schema %s; dùng object mặc định hợp lệ.",
+            getattr(schema_class, "__name__", str(schema_class)),
+        )
+        return build_default_structured_output(schema_class, incident_state)
+
     clean_json = extract_json_str(str(raw_text or ""))
     if not clean_json:
+        logger.warning(
+            "Không tìm thấy JSON hợp lệ. Raw LLM response: %s",
+            _format_raw_for_log(raw_text),
+        )
         raise ValueError("Không tìm thấy nội dung JSON hợp lệ trong chuỗi phản hồi.")
 
+    try:
+        parsed = json.loads(clean_json)
+    except json.JSONDecodeError as exc:
+        logger.warning(
+            "JSON decode thất bại. Raw LLM response: %s | Lỗi: %s",
+            _format_raw_for_log(raw_text),
+            exc,
+        )
+        raise
+
+    # json.loads() ra list rỗng [] → fallback object mặc định hợp lệ của schema.
+    if isinstance(parsed, list) and not parsed:
+        logger.warning(
+            "json.loads() ra list rỗng [] cho schema %s; dùng object mặc định hợp lệ.",
+            getattr(schema_class, "__name__", str(schema_class)),
+        )
+        return build_default_structured_output(schema_class, incident_state)
+
     if is_dict_schema:
-        return json.loads(clean_json)
+        return parsed
+    if hasattr(schema_class, "model_validate"):
+        return schema_class.model_validate(parsed)
     if hasattr(schema_class, "model_validate_json"):
         return schema_class.model_validate_json(clean_json)
-    if hasattr(schema_class, "model_validate"):
-        return schema_class.model_validate(json.loads(clean_json))
 
-    parsed_dict = json.loads(clean_json)
     if callable(schema_class):
-        return schema_class(**parsed_dict) if isinstance(parsed_dict, dict) else schema_class(parsed_dict)
-    return parsed_dict
+        return schema_class(**parsed) if isinstance(parsed, dict) else schema_class(parsed)
+    return parsed
 
 
 def serialize_structured_obj(obj: Any) -> str:
@@ -335,6 +397,8 @@ def _run_structured_with_provider(
     )
 
     def _call_json_llm(call_prompt: str) -> Union[str, Any]:
+        # JSON Mode đồng bộ cho mọi Agent: ép provider trả JSON Object + temperature=0
+        # (tương đương `.with_structured_output(Schema)` đối với provider custom này).
         return provider.generate_response(
             prompt=call_prompt,
             system_prompt=sys_prompt,
@@ -342,7 +406,7 @@ def _run_structured_with_provider(
             incident_state=incident_state,
             response_format={"type": "json_object"},
             messages=messages,
-            temperature=temperature,
+            temperature=0.0,
             max_tokens=max_tokens,
             timeout=timeout,
             model_tier=model_tier,
@@ -378,8 +442,43 @@ def _run_structured_with_provider(
     used_prov = getattr(provider, "last_used_provider", None) or "omnirouter"
     used_mdl = provider.resolve_model(used_prov, model_tier=model_tier, model_override=model_override)
 
+    # LLM trả về list rỗng [] → degenerate, fallback object mặc định ngay thay vì lỗi validation.
+    if _is_empty_list_response(raw_text):
+        logger.warning(
+            "LLM trả về list rỗng [] cho schema %s; dùng deterministic fallback.", schema_name
+        )
+        if not enable_fallback:
+            raise ValueError(f"LLM returned empty JSON list [] for schema {schema_name}")
+        return _det_fallback(
+            attempts=1,
+            schema_valid=False,
+            fb_reason="llm_returned_empty_list",
+            prompt_text=prompt_with_schema,
+            completion_text=raw_text or "",
+            with_usage=True,
+            force_provider=True,
+        )
+
+    # LLM trả về nội dung rỗng/trắng → không có JSON để parse, bỏ qua Self-Correction vô ích.
+    if isinstance(raw_text, str) and not raw_text.strip():
+        logger.warning(
+            "LLM trả về nội dung rỗng cho schema %s; bỏ qua Self-Correction, dùng deterministic fallback.",
+            schema_name,
+        )
+        if not enable_fallback:
+            raise ValueError(f"LLM returned empty content for schema {schema_name}")
+        return _det_fallback(
+            attempts=1,
+            schema_valid=False,
+            fb_reason="llm_returned_empty_content",
+            prompt_text=prompt_with_schema,
+            completion_text=raw_text or "",
+            with_usage=True,
+            force_provider=True,
+        )
+
     try:
-        parsed = parse_llm_json_to_model(raw_text, schema_class)
+        parsed = parse_llm_json_to_model(raw_text, schema_class, incident_state=incident_state)
         _record_struct_telemetry(
             provider_used=used_prov,
             model=used_mdl,
@@ -391,22 +490,30 @@ def _run_structured_with_provider(
             recorded_usage=usage_acc,
         )
         return parsed
-    except (ValidationError, json.JSONDecodeError, ValueError, Exception) as val_err:
+    except Exception as val_err:
         first_err = val_err
         logger.warning(
-            f"JSON validation failed for schema {schema_name}: {val_err}. "
-            f"Initiating Self-Correction loop..."
+            "JSON validation failed for schema %s: %s. Raw LLM response: %s. "
+            "Initiating Self-Correction loop...",
+            schema_name,
+            val_err,
+            _format_raw_for_log(raw_text),
         )
 
     correction_prompt = (
-        f"Dữ liệu JSON bạn vừa tạo không hợp lệ hoặc không khớp với schema yêu cầu.\n"
-        f"Chi tiết lỗi phát sinh: {first_err}\n"
-        f"Dữ liệu phản hồi bị lỗi trước đó:\n```\n{raw_text}\n```\n\n"
-        f"Hãy sửa lại và CHỈ trả về duy nhất một chuỗi JSON hợp lệ tuân thủ cấu trúc schema sau:\n"
+        f"Phản hồi JSON trước đó của bạn KHÔNG hợp lệ hoặc không khớp JSON Schema yêu cầu.\n"
+        f"Chi tiết lỗi phát sinh: {first_err}\n\n"
+        f"=== NỘI DUNG THÔ BỊ LỖI (raw_content) ===\n"
+        f"```\n{raw_text}\n```\n\n"
+        f"=== JSON SCHEMA YÊU CẦU ===\n"
         f"{schema_json_str if schema_json_str else str(schema_class)}\n\n"
-        f"Yêu cầu nghiệp vụ ban đầu: {prompt}"
+        f"=== YÊU CẦU NGHIỆP VỤ BAN ĐẦU ===\n"
+        f"{prompt}\n\n"
+        f"QUAN TRỌNG: Chỉ xuất DUY NHẤT một JSON Object thô hợp lệ, không dùng markdown fence "
+        f"```json ... ```, không lời dẫn trước/sau, không bình luận, và KHÔNG trả list rỗng []."
     )
 
+    corrected_text: Optional[str] = None
     try:
         corrected_res = _call_json_llm(correction_prompt)
         _accumulate_usage()
@@ -421,7 +528,7 @@ def _run_structured_with_provider(
             )
 
         corrected_text = corrected_res if isinstance(corrected_res, str) else "".join(list(corrected_res))
-        parsed = parse_llm_json_to_model(corrected_text, schema_class)
+        parsed = parse_llm_json_to_model(corrected_text, schema_class, incident_state=incident_state)
         used_prov2 = getattr(provider, "last_used_provider", None) or used_prov
         used_mdl2 = provider.resolve_model(used_prov2, model_tier=model_tier, model_override=model_override)
         _record_struct_telemetry(
@@ -436,7 +543,12 @@ def _run_structured_with_provider(
         )
         return parsed
     except Exception as corr_err:
-        logger.warning(f"Self-correction failed for {schema_name}: {corr_err}.")
+        logger.warning(
+            "Self-correction failed for %s: %s. Raw corrected response: %s",
+            schema_name,
+            corr_err,
+            _format_raw_for_log(corrected_text),
+        )
         if enable_fallback:
             logger.info("Falling back to deterministic structured output generator...")
             return _det_fallback(
